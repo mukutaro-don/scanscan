@@ -105,7 +105,7 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
   <p id="warn" class="bad" hidden></p>
   <h2 id="hList" hidden>保存中のスキャン</h2>
   <div id="list"></div>
-  <p style="font-size:13px">バージョン 2（文字認識つき）</p>
+  <p style="font-size:13px">バージョン 3（待ち時間を調整）</p>
 </section>
 
 <section id="cam" hidden>
@@ -146,7 +146,7 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
   <p class="num" id="live">動き — ／ 直前のページとの差 —</p>
   <label>ページの違いの感度<small>めくったのに撮れないときは右へ。同じページが重複するときは左へ。</small><input type="range" id="sDiff" min="1" max="5"></label><div class="ends"><span>重複を防ぐ</span><span>抜けを防ぐ</span></div>
   <label>静止の厳しさ<small>静止しているのに撮れないときは左へ。ぶれるときは右へ。</small><input type="range" id="sStill" min="1" max="5"></label><div class="ends"><span>すぐ撮る</span><span>しっかり待つ</span></div>
-  <label>静止してから撮るまで <span id="msv" class="num"></span><input type="range" id="sMs" min="300" max="2000" step="100"></label>
+  <label>静止してから撮るまで <span id="msv" class="num"></span><input type="range" id="sMs" min="500" max="4000" step="250"></label><div class="ends"><span>早い</span><span>ゆっくり</span></div>
   <label class="chk"><input type="checkbox" id="sHand"><span>手がページに重なっている間は撮らない<small>本を指で押さえたまま撮りたいときは切る（指も写ります）</small></span></label>
   <label class="chk"><input type="checkbox" id="sOcr"><span>文字を認識する（OCR）<small>検索やコピーができるPDFになります。撮影後にiPhoneの中で処理します</small></span></label>
   <label>文字の向き<select id="sDir"><option value="auto">自動で判別</option><option value="h">横書き</option><option value="v">縦書き</option></select></label>
@@ -331,6 +331,17 @@ function handCheck(m, skin, clean, W, H, inner) {
 /* ---------- めくり判定 ---------- */
 const DIFF_TH = [0, .4, .22, .13, .08, .04];                       // ページ差の感度 1(鈍)〜5(敏)
 const STILL_T = [0, 26, 20, 15, 12, 9], STILL_F = [0, .02, .012, .007, .004, .0025]; // 静止判定の厳しさ 1(甘)〜5(厳)
+/* ページの枠で切り出し、傾きを直してから比べる。大きく置き直しても同じページだとわかる。q は長辺320pxの座標 */
+function rectGray(g, w, h, q, W, H) {
+  const M = homography(W, H, q.map(p => [p[0] * 2, p[1] * 2])), o = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = x + .5, b = y + .5, z = M[6] * a + M[7] * b + 1; let X = (M[0] * a + M[1] * b + M[2]) / z - .5, Y = (M[3] * a + M[4] * b + M[5]) / z - .5; X = X < 0 ? 0 : X > w - 1.01 ? w - 1.01 : X; Y = Y < 0 ? 0 : Y > h - 1.01 ? h - 1.01 : Y; const x0 = X | 0, y0 = Y | 0, u = X - x0, v = Y - y0, i = y0 * w + x0; o[y * W + x] = (g[i] * (1 - u) + g[i + 1] * u) * (1 - v) + (g[i + w] * (1 - u) + g[i + w + 1] * u) * v; }
+  return o;
+}
+function compareRect(A, qa, B, qb, w, h) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) * 2, size = q => [(d(q[0], q[1]) + d(q[3], q[2])) / 2, (d(q[0], q[3]) + d(q[1], q[2])) / 2], [wa, ha] = size(qa), [wb, hb] = size(qb);
+  if (Math.abs(wa / wb - 1) > .15 || Math.abs(ha / hb - 1) > .15) return 1;      // 大きさが違えば別のもの
+  const f = v => Math.max(160, Math.round(v / 16) * 16), W = f((wa + wb) / 2), H = f((ha + hb) / 2); return comparePages(rectGray(A, w, h, qa, W, H), rectGray(B, w, h, qb, W, H), W, H);
+}
 /* 四角形の内側だけ1になるマスク。grow>1で外側へ広げる */
 function quadMask(q, W, H, grow) {
   const c = [0, 1].map(k => q.reduce((s, p) => s + p[k] / 4, 0)), r = q.map(p => [0, 1].map(k => c[k] + (p[k] - c[k]) * grow)), o = new Uint8Array(W * H);
@@ -338,10 +349,10 @@ function quadMask(q, W, H, grow) {
   return o;
 }
 class TurnDetector {
-  constructor(o) { this.cfg = Object.assign({ diffLevel: 3, stillLevel: 3, stillMs: 500, hand: true }, o); this.reset(null); }
+  constructor(o) { this.cfg = Object.assign({ diffLevel: 3, stillLevel: 3, stillMs: 1500, hand: true }, o); this.reset(null); }
   configure(o) { Object.assign(this.cfg, o); this.judged = null; }
   reset(lastSig) {
-    this.prev = this.anchor = this.cur = this.clean = this.judged = this.quad = this.mask = this.inner = null;
+    this.prev = this.anchor = this.cur = this.clean = this.judged = this.lastQuad = this.quad = this.mask = this.inner = null;
     this.anchorT = this.calmT = this.acc = this.peak = this.requad = this.diff = 0; this.soft = false; this.moved = true; this.last = lastSig || null; this.first = true;
   }
   /* rgba: 長辺640pxの画像。比較は640px、手の検出は320px、動きの検出は160pxで行う */
@@ -370,17 +381,22 @@ class TurnDetector {
       const r = handCheck(m, skinMap(rgba, w, h), this.clean, W, H, this.inner);
       if (r.hand && !r.tight) { this.anchorT = this.calmT = t; out.state = 'hand'; return out; }   // 手が離れてから数え直す
       if (r.hand) { need += 1800; out.maybeHand = true; }          // 手か写真か区別できない → 長めに待って撮り、確認用の印を付ける
-      else if (r.ring && !r.outside) need += r.tight ? 400 : this.inner ? 700 : 1200;   // 端の変化だけなら（袖・本のずれ）少し長く待つ
+      else if (r.outside) need += 1000;                              // 手がまだ近くにある → 置き直すかもしれないので長めに待つ
+      else if (r.ring) need += r.tight ? 400 : this.inner ? 700 : 1200;   // 端の変化だけなら（袖・本のずれ）少し長く待つ
     }
     /* 完全な静止を need だけ待つ。紙が揺れて静止しないときは、ほぼ静止が続けば撮る */
-    const e1 = t - this.anchorT, e2 = t - this.calmT, need2 = need + 700; out.progress = Math.min(1, Math.max(e1 / need, e2 / need2)); out.state = 'still';
+    const e1 = t - this.anchorT, e2 = t - this.calmT, need2 = need + 700; out.progress = Math.min(1, Math.max(e1 / need, e2 / need2)); out.beat = Math.floor(out.progress * need / 500); out.state = 'still';
     const slow = e1 < need && e2 >= need2 && mot <= 3 * F; if (e1 < need && !slow) return out;
     if (this.last && !this.moved) { this.judged = out.state = 'same'; return out; }
     /* ページの位置が変わっていたら、新しい枠の中が静止するまで待ち直す */
     const d = detectPage(rgba, w, h), q = d && d.quad;
     if (this.quad && this.requad < 2 && (!q || q.some((p, i) => Math.hypot(p[0] - this.quad[i][0], p[1] - this.quad[i][1]) > Math.max(w, h) * .05))) { this.requad++; this._setQuad(q, W, H); if (!slow) { this.anchor = m; this.anchorT = t; return out; } }
-    this.diff = out.diff = this.last ? comparePages(this.last, g, fw, fh) : 1; this.nextQuad = q; this.soft = slow;
-    if (this.diff < DIFF_TH[this.cfg.diffLevel]) { this.judged = out.state = 'same'; this._setClean(); }
+    this.diff = out.diff = this.last ? comparePages(this.last, g, fw, fh) : 1; this.nextQuad = q;
+    if (this.last && this.diff >= .08 && q && this.lastQuad) this.diff = out.diff = Math.min(this.diff, compareRect(this.last, this.lastQuad, g, q, fw, fh)); this.soft = slow;
+    if (this.diff < DIFF_TH[this.cfg.diffLevel]) {
+      this.judged = out.state = 'same'; this._setClean();
+      if (this.moved && this.diff < .08) out.replace = true;         // 同じページを置き直した → 新しい方に差し替える
+    }
     else { this.judged = out.state = 'shot'; out.capture = true; }
     return out;
   }
@@ -391,7 +407,7 @@ class TurnDetector {
   /* 撮影が成立したら呼ぶ。このページを「直前のページ」として覚える */
   commit() {
     const c = this.cur; if (this.nextQuad === undefined) { const d = detectPage(c.rgba, c.w, c.h); this.nextQuad = d && d.quad; }
-    this.last = c.g; this._setClean(); this._setQuad(this.nextQuad, c.w >> 1, c.h >> 1); this.nextQuad = undefined; this.moved = false; this.acc = this.peak = 0; this.judged = 'shot'; this.first = false;
+    this.last = c.g; this._setClean(); this.lastQuad = this.nextQuad || null; this._setQuad(this.nextQuad, c.w >> 1, c.h >> 1); this.nextQuad = undefined; this.moved = false; this.acc = this.peak = 0; this.judged = 'shot'; this.first = false;
   }
   /* 撮影に失敗したら呼ぶ。もう一度静止を待つ */
   retry(t) { this.judged = null; this.moved = true; this.anchor = this.prev; this.anchorT = this.calmT = t; }
@@ -625,7 +641,7 @@ function buildPDF(pages, title) {
   return parts;
 }
 
-root.ScanCore = { halfRGBA, toGray, halfGray, changedFraction, comparePages, TurnDetector, detectPage, warp, enhance, sharpness, buildPDF, DIFF_TH };
+root.ScanCore = { halfRGBA, toGray, halfGray, changedFraction, comparePages, TurnDetector, compareRect, detectPage, warp, enhance, sharpness, buildPDF, DIFF_TH };
 })(typeof self !== 'undefined' ? self : globalThis);
 </script>
 <script id="proc">
@@ -661,8 +677,9 @@ function ask(title, text, ok, num) { return new Promise(res => { $('aT').textCon
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.sheet').hidden = true);
 
 /* ---------- 設定 ---------- */
-const CFG = { diffLevel: 3, stillLevel: 3, stillMs: 500, hand: true, ocr: true, ocrDir: 'auto', mode: 'color', maxLong: 3508, cap: 'auto', dev: '', rot: 0 };
+const CFG = { diffLevel: 3, stillLevel: 3, stillMs: 1500, hand: true, ocr: true, ocrDir: 'auto', mode: 'color', maxLong: 3508, cap: 'auto', dev: '', rot: 0 };
 try { Object.assign(CFG, JSON.parse(localStorage.getItem('mekuri-cfg') || '{}')); } catch (e) { }
+if (CFG.gen !== 3) { CFG.gen = 3; CFG.stillMs = 1500; }   // 以前の短い待ち時間が保存されていても、新しい初期値にそろえる
 const saveCfg = () => { try { localStorage.setItem('mekuri-cfg', JSON.stringify(CFG)); } catch (e) { } };
 
 /* ---------- 端末内の保存（IndexedDB） ---------- */
@@ -752,7 +769,7 @@ function drawOcr() { const n = ses ? ses.order.length : 0, k = ocrLeft(); $('rOc
 let ac = null;
 function initSound() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { } try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch (e) { } }
 function tone(f, at, d, v = .5) { if (!ac) return; if (ac.state !== 'running') ac.resume(); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); }
-const SND = { hold() { tone(880, 0, .06, .22); }, shot() { tone(1568, 0, .12); tone(2093, .09, .2); }, hand() { tone(330, 0, .25); }, err() { tone(220, 0, .2); tone(196, .25, .35); }, tick() { tone(660, 0, .08, .3); } };
+const SND = { swap() { tone(1175, 0, .1, .35); }, hold() { tone(880, 0, .06, .22); }, shot() { tone(1568, 0, .12); tone(2093, .09, .2); }, hand() { tone(330, 0, .25); }, err() { tone(220, 0, .2); tone(196, .25, .35); }, tick() { tone(660, 0, .08, .3); } };
 
 /* ---------- 画面の自動ロック防止 ---------- */
 let lock = null;
@@ -821,7 +838,7 @@ async function start() {
   if (cam.need || !cam.on) { cam.need = false; status('off', 'カメラ準備中'); try { await openCamera(); } catch (e) { return camError(e); } if (!cam.on) return; }
   setRun('count'); const g = cam.gen; status('wait', '画面から手を離してください');
   for (let i = 3; i > 0; i--) { $('cd').hidden = false; $('cd').textContent = i; SND.tick(); await sleep(800); if (cam.run !== 'count' || g !== cam.gen) { $('cd').hidden = true; return; } }
-  $('cd').hidden = true; const L = !retake && ses.lastSig; det.configure(CFG); det.reset(L ? new Uint8Array(L) : null); setRun('run');
+  $('cd').hidden = true; cam.lastId = null; const L = !retake && ses.lastSig; det.configure(CFG); det.reset(L ? new Uint8Array(L) : null); setRun('run');
 }
 function loop(gen) {
   if (gen !== cam.gen || !cam.on) return; const t = performance.now(), v = cam.video;
@@ -832,13 +849,15 @@ function loop(gen) {
   }
   cam.timer = setTimeout(() => loop(gen), Math.max(20, 100 - (performance.now() - t)));
 }
-let handAt = 0, holdAt = 0, prevSt = '';
+let handAt = 0, holdAt = 0, beat = -1;
 function onDetect(o, t) {
-  if (o.state === 'still' && prevSt !== 'still' && t - holdAt > 1500) { holdAt = t; SND.hold(); }   // 静止を認識した合図
-  prevSt = o.state;
+  if (o.state !== 'still') beat = -1;
+  else if (o.beat !== beat && !o.capture) { if (o.beat > 0 || t - holdAt > 1200) { SND.hold(); if (!o.beat) holdAt = t; } beat = o.beat; }   // 撮影までの拍を0.5秒ごとに鳴らす
   if (o.state !== 'hand') handAt = 0;
   if (o.state === 'moving') status('move', '動いています');
   else if (o.state === 'still') status('wait', 'そのまま。撮影します', o.progress);
+  else if (o.replace && cam.lastId && pages.has(cam.lastId) && ses.order[ses.order.length - 1] === cam.lastId && !retake) shoot(false, false, cam.lastId);
+  else if ((o.state === 'same' || o.state === 'shot') && !o.capture && t < (cam.noteT || 0)) status('ok', '置き直したページに差し替えました');
   else if (o.state === 'same') status('ok', '撮影済みのページです。めくってください');
   else if (o.state === 'hand') { if (!handAt) handAt = t; status('stop', '手がページに重なっています。ずらすと撮影します'); if (handAt > 0 && t - handAt > 2500) { SND.hand(); handAt = t + 6000; } }
   else if (o.capture) shoot(false, o.maybeHand); else if (!cam.busy) status('ok', '撮影しました。めくってください');
@@ -851,7 +870,7 @@ function drawQuad(s) {
   e.textContent = `A4なら約${dpi}dpi` + (dpi < 200 ? '（近づけると鮮明）' : ''); e.classList.toggle('low', dpi < 200);
 }
 const toJPEG = cv => new Promise((ok, ng) => cv.toBlob(b => b ? ok(b) : ng(new Error('encode')), 'image/jpeg', .93));
-async function shoot(manual, maybeHand) {
+async function shoot(manual, maybeHand, swap) {
   if (cam.busy || !cam.on || !cam.small) return; cam.busy = true;
   try {
     /* まず今の映像を最大解像度で確保する（静止画撮影が失敗したときの控えにもなる） */
@@ -866,17 +885,18 @@ async function shoot(manual, maybeHand) {
       if (side) { x.translate(c.width, 0); x.rotate(Math.PI / 2); } x.drawImage(im, 0, 0, W, H); const p = snapSmall(c, c.width, c.height);
       if (p.w === s.w && p.h === s.h && C.comparePages(sig, C.toGray(p.data, p.w * p.h), p.w, p.h) < .5) blob = await toJPEG(c); c.width = 0;
     } catch (e) { cam.how = 'frame'; showRes(); toast('静止画撮影に失敗したため、映像からの切り出しに切り替えました'); }
-    SND.shot(); const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); $('cnt').textContent = retake ? ses.order.length : ses.order.length + 1; status('ok', '撮影しました。めくってください');
-    await storeShot(await (blob || await toJPEG(grabCv)).arrayBuffer(), sig, !!maybeHand);
+    if (swap) { SND.swap(); cam.noteT = performance.now() + 2500; status('ok', '置き直したページに差し替えました'); }
+    else { SND.shot(); const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); $('cnt').textContent = retake ? ses.order.length : ses.order.length + 1; status('ok', '撮影しました。めくってください'); }
+    await storeShot(await (blob || await toJPEG(grabCv)).arrayBuffer(), sig, !!maybeHand, swap);
   } catch (e) {
     drawCount(); SND.err(); setRun('idle'); status('stop', e && /quota/i.test(e.name + e.message) ? 'iPhoneの空き容量が足りず保存できません。空きを作って再開してください' : 'この1枚を保存できませんでした。もう一度撮影してください');
   } finally { cam.busy = false; }
 }
-async function storeShot(raw, sig, hand) {
-  const id = retake || ses.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), old = pages.get(id);
-  const p = { id, sid: ses.id, t: old ? old.t : Date.now(), rot: CFG.rot, status: 'wait', use: 'raw', hand, ver: (old?.ver || 0) + 1, thumbR: null, thumbP: null }, order = old ? ses.order : ses.order.concat(id), next = { ...strip(ses), order, lastSig: old ? ses.lastSig : sig.buffer };
+async function storeShot(raw, sig, hand, swap) {
+  const id = swap || retake || ses.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), old = pages.get(id);
+  const p = { id, sid: ses.id, t: old ? old.t : Date.now(), rot: swap && old ? old.rot : CFG.rot, status: 'wait', use: 'raw', hand, ver: (old?.ver || 0) + 1, thumbR: null, thumbP: null }, order = old ? ses.order : ses.order.concat(id), next = { ...strip(ses), order, lastSig: retake ? ses.lastSig : sig.buffer };
   await DB.tx('readwrite', S => { S('sessions').put(next); S('pages').put(p); S('blobs').put(raw, id + ':raw'); S('blobs').delete(id + ':proc'); });   // 1枚ごとに保存
-  ses = next; pages.set(id, p); enqueue(id); drawCount(); if (retake) { retake = null; leaveCamera(); cur = id; openDetail(id); toast('撮り直しました'); }
+  ses = next; pages.set(id, p); if (!retake) cam.lastId = id; enqueue(id); drawCount(); if (retake) { retake = null; leaveCamera(); cur = id; openDetail(id); toast('撮り直しました'); }
 }
 
 /* ---------- 確認一覧 ---------- */
@@ -967,7 +987,7 @@ $('bRot').onclick = () => { CFG.rot = (CFG.rot + 90) % 360; saveCfg(); $('bRot')
 $('bRotAll').onclick = async () => { setTimeout(ocrPump, 1500); for (const id of ses.order) { const p = pages.get(id); p.rot = (p.rot + 90) % 360; } drawGrid(); await DB.tx('readwrite', S => ses.order.forEach(id => S('pages').put(pages.get(id)))); };
 /* 設定 */
 const bind = (id, k, f) => { const e = $(id); e[e.type === 'checkbox' ? 'checked' : 'value'] = CFG[k]; e.addEventListener(e.type === 'range' ? 'input' : 'change', () => { CFG[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'maxLong' ? +e.value : e.value; saveCfg(); det.configure(CFG); f && f(); }); };
-const msv = () => $('msv').textContent = (CFG.stillMs / 1000).toFixed(1) + '秒'; msv();
+const msv = () => $('msv').textContent = (CFG.stillMs / 1000).toFixed(2).replace(/0$/, '') + '秒'; msv();
 const reopen = async () => { if ($('cam').hidden) return; setRun('idle'); await waitShot(); status('off', 'カメラ準備中'); try { await openCamera(); setRun('idle'); } catch (e) { camError(e); } };
 bind('sDiff', 'diffLevel'); bind('sStill', 'stillLevel'); bind('sMs', 'stillMs', msv); bind('sHand', 'hand'); bind('sMode', 'mode'); bind('sOcr', 'ocr', () => ocrPump()); bind('sDir', 'ocrDir', () => ocrPump()); bind('sLong', 'maxLong'); bind('sCap', 'cap', reopen); bind('sDev', 'dev', reopen);
 $('bSet').onclick = $('bSet2').onclick = () => { $('live').textContent = '自動撮影中に、動きとページの差を表示します'; $('shSet').hidden = false; };
