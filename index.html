@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- 外部への通信をブラウザ側でも禁止する（画像は端末の外へ出ない） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#101312">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="めくりスキャン">
+<link rel="icon" href="data:,">
+<title>めくりスキャン</title>
+<style>
+:root{--ink:#101312;--panel:#1a1f1d;--line:#323a37;--text:#eef2ee;--sub:#a3aea8;--ok:#4be39a;--wait:#f2c14e;--stop:#ff6b52;--move:#6fb7ff;--c:var(--sub);
+ --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans CJK JP",sans-serif;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:12px;min-height:48px;padding:0 16px;font-weight:600;touch-action:manipulation}
+button:active{background:#2a322f}button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--move);outline-offset:2px}
+.pri{background:var(--ok);border-color:var(--ok);color:#06281a}.pri:active{background:#38c883}
+.bad{color:var(--stop)}
+.num{font-family:ui-rounded,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+section{position:fixed;inset:0;display:flex;flex-direction:column}
+/* ホーム */
+#home{overflow:auto;padding:calc(var(--sat) + 36px) 20px calc(var(--sab) + 24px);gap:20px}
+#home h1{font-size:30px;line-height:1.25;margin:0;letter-spacing:.02em}
+#home p{margin:0;color:var(--sub);max-width:34em}
+#home .pri{min-height:60px;font-size:18px;flex:none}
+#home h2{font-size:15px;margin:12px 0 0}
+#list{display:flex;flex-direction:column;gap:10px}
+.sess{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:14px;padding:10px}
+.sess img{width:48px;height:60px;object-fit:cover;border-radius:4px;background:#fff}
+.sess div{flex:1;min-width:0}.sess b{display:block}.sess small{color:var(--sub)}
+.sess button{padding:0 12px}
+/* 撮影 */
+#cam{background:#000}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;border:6px solid var(--c);transition:border-color .12s}
+#stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#chips{position:absolute;left:8px;right:8px;top:calc(var(--sat) + 8px);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#chips span{background:rgba(10,14,12,.78);border-radius:8px;padding:3px 9px;font-size:13px}
+#dpi.low{color:var(--wait)}
+#big{position:absolute;right:14px;bottom:8px;text-align:right;pointer-events:none;text-shadow:0 2px 14px #000,0 0 3px #000}
+#cnt{font-size:min(34vw,170px);line-height:.95;font-weight:700}
+#cnt+small{font-size:18px;font-weight:700}
+#cd{position:absolute;inset:0;display:grid;place-items:center;font-size:44vw;font-weight:700;background:rgba(0,0,0,.35);text-shadow:0 0 30px #000}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:fl .32s ease-out}
+@keyframes fl{0%,35%{opacity:.95}100%{opacity:0}}
+#bar{background:var(--ink);padding:10px 14px calc(var(--sab) + 12px)}
+#stt{display:flex;align-items:center;gap:10px;height:52px;line-height:1.4;font-weight:700;font-size:17px;color:var(--c)}
+#stt i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+#pg{height:4px;background:var(--line);border-radius:2px;margin:2px 0 10px;overflow:hidden}#pg b{display:block;height:100%;width:0;background:var(--c)}
+.row{display:flex;gap:10px;align-items:center}.row>*{flex:1;padding:0 8px}
+#bShot{flex:0 0 72px;width:72px;height:72px;min-height:72px;border-radius:50%;padding:0;background:#fff;border:5px solid #000;box-shadow:0 0 0 3px #fff}
+#bShot:active{background:#ccc}
+.tools{margin-top:10px}.tools button{min-height:44px;font-size:14px;padding:0 6px;background:none}
+/* 一覧 */
+header{display:flex;align-items:center;gap:8px;padding:calc(var(--sat) + 8px) 12px 8px;border-bottom:1px solid var(--line)}
+header h2{flex:1;margin:0;font-size:18px}header button{min-height:44px}
+#grid{flex:1;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 12px;align-content:start;grid-auto-rows:max-content}
+.pg{border:0;background:none;padding:0;min-height:0;text-align:left;font-weight:500;border-radius:6px}
+.bx{position:relative;display:block;aspect-ratio:1/1.25;background:#262c2a;border-radius:6px;overflow:hidden}
+.bx img{position:absolute;left:50%;top:50%;width:100%;height:100%;object-fit:contain;transform:translate(-50%,-50%) rotate(var(--r,0deg))}
+.bx.side img{width:125%;height:80%}
+.pg .n{font-size:15px;font-weight:700}.tag{font-size:12px;color:var(--wait);margin-left:4px}
+footer{padding:10px 14px calc(var(--sab) + 12px);border-top:1px solid var(--line);display:flex;gap:10px}footer>*{flex:1}
+/* 1枚表示 */
+#view{flex:1;position:relative;min-height:0;overflow:auto;background:#262c2a}
+#view img{position:absolute;left:50%;top:50%}
+#view.zoom img{cursor:zoom-out}
+#dt{padding:10px 14px calc(var(--sab) + 12px);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border-top:1px solid var(--line)}
+#dt button{padding:0 4px;font-size:14px}
+#dInfo{grid-column:1/-1;font-size:14px;color:var(--sub);margin:0}
+/* シート */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;z-index:5}
+.sheet>div{background:var(--panel);width:100%;max-height:88%;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px calc(var(--sab) + 18px);display:flex;flex-direction:column;gap:16px}
+.sheet h3{margin:0;font-size:19px}.sheet p{margin:0;color:var(--sub);font-size:14px}
+label{display:block;font-weight:600;font-size:15px}label small{display:block;color:var(--sub);font-weight:400}
+input[type=text],input[type=number],select{width:100%;min-height:48px;border:1px solid var(--line);background:var(--ink);border-radius:10px;padding:0 12px;font-size:16px;margin-top:6px}
+input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
+.ends{margin-top:-14px;display:flex;justify-content:space-between;color:var(--sub);font-size:13px}
+.chk{display:flex;gap:12px;align-items:center}.chk input{width:24px;height:24px;accent-color:var(--ok);flex:none}
+#pBody{display:flex;flex-direction:column;gap:14px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(var(--sab) + 190px);z-index:9;background:var(--text);color:var(--ink);border-radius:12px;padding:12px 16px;font-weight:600;display:flex;gap:12px;align-items:center}
+#toast span{flex:1}#toast button{min-height:40px;background:none;border-color:#98a39d}
+@media (orientation:landscape) and (max-height:520px){
+ #cam{flex-direction:row}#bar{width:250px;padding-top:calc(var(--sat) + 12px);display:flex;flex-direction:column;justify-content:center}#cnt{font-size:130px}
+ #detail{flex-direction:row;flex-wrap:wrap}#detail header{width:100%}#view{height:calc(100% - 70px)}#dt{width:300px;align-content:center}}
+</style>
+</head>
+<body>
+
+<section id="home">
+  <h1>めくりスキャン</h1>
+  <p>スマホを真上に固定して、本をめくるだけ。ページが静止すると自動で撮影します。</p>
+  <button class="pri" id="bNew">スキャンを始める</button>
+  <p>画像はこのiPhoneの中だけで処理し、外部には送りません。</p>
+  <p id="warn" class="bad" hidden></p>
+  <h2 id="hList" hidden>保存中のスキャン</h2>
+  <div id="list"></div>
+</section>
+
+<section id="cam" hidden>
+  <div id="stage">
+    <canvas id="ov"></canvas>
+    <div id="chips"><span id="res" class="num">カメラ準備中</span><span id="dpi" class="num" hidden></span><span id="ret" hidden></span></div>
+    <div id="big"><div id="cnt" class="num">0</div><small>枚</small></div>
+    <div id="cd" class="num" hidden></div>
+    <div id="flash"></div>
+  </div>
+  <div id="bar">
+    <div id="stt" role="status"><i></i><span id="msg"></span></div>
+    <div id="pg"><b></b></div>
+    <div class="row"><button id="bRun" class="pri">自動で開始</button><button id="bShot" aria-label="手動で撮影"></button><button id="bDone">完了</button></div>
+    <div class="row tools"><button id="bRot">向き 0°</button><button id="bSet">検知の調整</button><button id="bExit">ホームへ</button></div>
+  </div>
+</section>
+
+<section id="review" hidden>
+  <header><h2 id="rTitle"></h2><button id="bRotAll">全部を回転</button><button id="bHome">ホーム</button></header>
+  <div id="grid"></div>
+  <footer><button id="bMore">続けて撮影</button><button id="bPdf" class="pri">PDFにする</button></footer>
+</section>
+
+<section id="detail" hidden>
+  <header><button id="dBack">一覧</button><h2 id="dTitle" style="text-align:center"></h2><button id="dPrev" aria-label="前のページを見る">←</button><button id="dNext" aria-label="次のページを見る">→</button></header>
+  <div id="view"><img id="dImg" alt=""></div>
+  <div id="dt">
+    <p id="dInfo"></p>
+    <button id="dL">左に回転</button><button id="dR">右に回転</button><button id="dUse">元画像にする</button>
+    <button id="dUp">順番を前へ</button><button id="dDn">順番を後ろへ</button><button id="dMv">番号で移動</button>
+    <button id="dRe">撮り直し</button><button id="dDel" class="bad" style="grid-column:span 2">このページを削除</button>
+  </div>
+</section>
+
+<div class="sheet" id="shSet" hidden><div>
+  <h3>検知の調整</h3>
+  <p class="num" id="live">動き — ／ 直前のページとの差 —</p>
+  <label>ページの違いの感度<small>めくったのに撮れないときは右へ。同じページが重複するときは左へ。</small><input type="range" id="sDiff" min="1" max="5"></label><div class="ends"><span>重複を防ぐ</span><span>抜けを防ぐ</span></div>
+  <label>静止の厳しさ<small>静止しているのに撮れないときは左へ。ぶれるときは右へ。</small><input type="range" id="sStill" min="1" max="5"></label><div class="ends"><span>すぐ撮る</span><span>しっかり待つ</span></div>
+  <label>静止してから撮るまで <span id="msv" class="num"></span><input type="range" id="sMs" min="300" max="2000" step="100"></label>
+  <label class="chk"><input type="checkbox" id="sHand"><span>手が写っている間は撮らない<small>紙面が画面いっぱいで誤検知するときは切る</small></span></label>
+  <label>仕上げ<select id="sMode"><option value="color">カラー（影を除いて文字をくっきり）</option><option value="gray">白黒</option><option value="none">補正しない（元画像のまま）</option></select></label>
+  <label>PDFの細かさ<select id="sLong"><option value="3508">標準（A4で300dpiまで）</option><option value="9999">最大（撮影した解像度のまま）</option></select></label>
+  <label>撮影方式<select id="sCap"><option value="auto">自動（解像度の高い方）</option><option value="frame">映像から切り出す（速い）</option><option value="photo">静止画として撮る</option></select></label>
+  <label id="lDev" hidden>カメラ<select id="sDev"></select></label>
+  <button class="pri" data-close>閉じる</button>
+</div></div>
+
+<div class="sheet" id="shPdf" hidden><div>
+  <h3 id="pTitle">PDFを作成しています</h3>
+  <p id="pInfo" class="num"></p>
+  <div id="pBody" hidden>
+    <label>ファイル名<input type="text" id="pName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="pri" id="pShare">保存する</button>
+    <p>開いた画面で「“ファイル”に保存」を選ぶと、iPhoneの「ファイル」に入ります。</p>
+  </div>
+  <button data-close>閉じる</button>
+</div></div>
+
+<div class="sheet" id="shAsk" hidden><div>
+  <h3 id="aT"></h3><p id="aP"></p><input type="number" id="aN" inputmode="numeric" hidden>
+  <div class="row"><button id="aNo">やめる</button><button id="aOk" class="pri"></button></div>
+</div></div>
+<div id="toast" role="status" hidden><span></span><button hidden>元に戻す</button></div>
+
+<script id="core">/* ScanCore: 画像処理・めくり判定・PDF生成（DOMに依存しない純粋な処理）。
+   画面側・Worker・テストの3か所で同じコードを使う。 */
+(function (root) {
+'use strict';
+
+/* ---------- 基本処理 ---------- */
+function halfRGBA(src, w, h) {
+  const W = w >> 1, H = h >> 1, out = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = (y * 2 * w + x * 2) * 4, b = a + w * 4, o = (y * W + x) * 4;
+    for (let c = 0; c < 3; c++) out[o + c] = (src[a + c] + src[a + 4 + c] + src[b + c] + src[b + 4 + c] + 2) >> 2;
+    out[o + 3] = 255;
+  }
+  return { data: out, w: W, h: H };
+}
+function toGray(rgba, n) {
+  const g = new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) g[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
+  return g;
+}
+function halfGray(g, w, h) {
+  const W = w >> 1, H = h >> 1, o = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = y * 2 * w + x * 2;
+    o[y * W + x] = (g[a] + g[a + 1] + g[a + w] + g[a + w + 1] + 2) >> 2;
+  }
+  return o;
+}
+/* 全体の明るさ変化（自動露出・照明ゆらぎ）を中央値で打ち消す */
+function medianOffset(a, b) {
+  const hist = new Uint32Array(511);
+  for (let i = 0; i < a.length; i++) hist[a[i] - b[i] + 255]++;
+  let s = 0; const half = a.length / 2;
+  for (let i = 0; i < 511; i++) { s += hist[i]; if (s >= half) return i - 255; }
+  return 0;
+}
+function changedFraction(a, b, T) {
+  const off = medianOffset(a, b); let n = 0;
+  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i] - off; if (d > T || d < -T) n++; }
+  return n / a.length;
+}
+
+/* ---------- 同じページかどうかの比較 ----------
+   1) 粗い画像で全体のずれを探す → 2) 小ブロックごとに位置を微調整して相関を取る。
+   少し動いただけの同じページを「違う」と誤判定しないため。 */
+function bestShift(A, B, W, H, x0, y0, bw, bh, cx, cy, R, step, pen) {
+  let best = -2, bx = cx, by = cy, va = 0, vb = 0, ma = 0, mb = 0;
+  for (let dy = cy - R; dy <= cy + R; dy += step) for (let dx = cx - R; dx <= cx + R; dx += step) {
+    const ox = x0 + dx, oy = y0 + dy; if (ox < 0 || oy < 0 || ox + bw > W || oy + bh > H) continue;
+    let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0; const n = bw * bh;
+    for (let y = 0; y < bh; y++) for (let x = 0, i = (y0 + y) * W + x0, j = (oy + y) * W + ox; x < bw; x++, i++, j++) { const p = A[i], q = B[j]; sa += p; sb += q; saa += p * p; sbb += q * q; sab += p * q; }
+    const u = saa / n - (sa / n) ** 2, v = sbb / n - (sb / n) ** 2, c = (u > 0 && v > 0 ? (sab / n - sa * sb / n / n) / Math.sqrt(u * v) : 0) - pen * ((dx - cx) ** 2 + (dy - cy) ** 2);
+    if (c > best) { best = c; bx = dx; by = dy; va = u; vb = v; ma = sa / n; mb = sb / n; }
+  }
+  return { c: best, dx: bx, dy: by, va, vb, ma, mb };
+}
+function soften(g, w, h) {   // 細い文字の画素ずれとノイズを抑える
+  const o = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) o[i] = (g[i] * 4 + (g[i - 1] + g[i + 1] + g[i - w] + g[i + w]) * 2 + g[i - w - 1] + g[i - w + 1] + g[i + w - 1] + g[i + w + 1] + 8) >> 4;
+  return o;
+}
+function comparePages(A, B, w, h) {
+  A = soften(A, w, h); B = soften(B, w, h);
+  const w2 = w >> 1, h2 = h >> 1, a2 = halfGray(A, w, h), b2 = halfGray(B, w, h), w8 = w2 >> 2, h8 = h2 >> 2;
+  const a8 = halfGray(halfGray(a2, w2, h2), w2 >> 1, h2 >> 1), b8 = halfGray(halfGray(b2, w2, h2), w2 >> 1, h2 >> 1);
+  /* ずれの候補を複数試す（机の木目や行の周期に引っ張られて、位置合わせを外すことがあるため） */
+  const cand = [], R = 8, m = 24, off = medianOffset(a2, b2);
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) cand.push(bestShift(a8, b8, w8, h8, R, R, w8 - 2 * R, h8 - 2 * R, dx, dy, 0, 1, 0));
+  cand.sort((p, q) => q.c - p.c); const hyp = [{ dx: 0, dy: 0 }];
+  for (const c of cand) if (hyp.length < 5 && hyp.every((q, i) => Math.abs(q.dx - c.dx) + Math.abs(q.dy - c.dy) > (i ? 2 : 0))) hyp.push(c);
+  let res = 1;
+  for (const y0 of hyp) {
+    const cl = v => Math.max(4 - m, Math.min(m - 4, v * 4)), g2 = bestShift(a2, b2, w2, h2, m, m, w2 - 2 * m, h2 - 2 * m, cl(y0.dx), cl(y0.dy), 3, 1, 0);
+    res = Math.min(res, blockDiff(A, B, a2, b2, w, h, g2.dx, g2.dy, off)); if (res < .02) break;
+  }
+  return res;
+}
+function blockDiff(A, B, a2, b2, w, h, gx, gy, off) {
+  const w2 = w >> 1, h2 = h >> 1, S = 32; let tex = 0, diff = 0;
+  for (let y = S; y + 2 * S <= h; y += S) for (let x = S; x + 2 * S <= w; x += S) {
+    const c = bestShift(a2, b2, w2, h2, x >> 1, y >> 1, S >> 1, S >> 1, gx, gy, 3, 1, .001); if (c.c === -2) continue;
+    if (Math.max(c.va, c.vb) > 24) {
+      const f = bestShift(A, B, w, h, x, y, S, S, c.dx * 2, c.dy * 2, 1, 1, 0), v = Math.max(f.va, f.vb); if (f.c === -2) continue;
+      tex++; if (f.c < .88 && v * (1 - Math.max(0, f.c) ** 2) > 40) diff++;
+    } else if (Math.abs(c.ma - c.mb - off) > 30) { tex++; diff++; }
+  }
+  return diff / Math.max(tex, 16);
+}
+
+/* ---------- 手の検出 ----------
+   手や腕は必ず画面の端から入る。撮影直後の「手のない状態」と比べ、
+   端に変化があり、その近くに肌色が新しく現れていたら手とみなす。
+   木の机も肌色に近いため、色だけでは判定しない。 */
+function skinMap(rgba, w, h) {
+  const n = w * h, hist = new Uint32Array(256);
+  for (let i = 0, p = 0; i < n; i += 3, p += 12) hist[(77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8]++;
+  let s = 0, th = 255; const cut = n / 3 * .1; while (th > 0 && (s += hist[th]) < cut) th--;
+  let R = 0, G = 0, B = 0, k = 0;
+  for (let i = 0, p = 0; i < n; i += 3, p += 12) if (((77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8) >= th) { R += rgba[p]; G += rgba[p + 1]; B += rgba[p + 2]; k++; }
+  const m = (R + G + B) / 3 || 1, cl = v => Math.min(1.45, Math.max(0.7, v));
+  const kr = cl(m / (R || 1)), kg = cl(m / (G || 1)), kb = cl(m / (B || 1));   // 紙の白を基準に色かぶりを補正
+  const W = w >> 1, H = h >> 1, out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = (y * 2 * w + x * 2) * 4, q = p + w * 4 + 4;
+    const r = (rgba[p] + rgba[q]) / 2 * kr, g = (rgba[p + 1] + rgba[q + 1]) / 2 * kg, b = (rgba[p + 2] + rgba[q + 2]) / 2 * kb;
+    const Y = .299 * r + .587 * g + .114 * b, cr = .713 * (r - Y) + 128, cb = .564 * (b - Y) + 128;
+    out[y * W + x] = (Y > 35 && cr > 138 && cr < 182 && cb > 72 && cb < 125 && cr - cb > 16) ? 1 : 0;
+  }
+  return out;
+}
+function handCheck(m, skin, clean, W, H) {
+  const T = 8, tw = Math.floor(W / T), th = Math.floor(H / T), off = medianOffset(m, clean.m);
+  const chg = new Float32Array(tw * th), sk = new Float32Array(tw * th);
+  for (let y = 0; y < th * T; y++) for (let x = 0; x < tw * T; x++) {
+    const i = y * W + x, t = Math.floor(y / T) * tw + Math.floor(x / T), d = Math.abs(m[i] - clean.m[i] - off) > 14;
+    if (d) chg[t]++; if (skin[i] && (d || !clean.skin[i])) sk[t]++;
+  }
+  const A = T * T, ring = []; let ringSkin = 0, some = 0;
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (x === 0 || y === 0 || x === tw - 1 || y === th - 1) {
+    const t = y * tw + x; if (chg[t] / A > .1) some++;
+    if (chg[t] / A > .3 || sk[t] / A > .3) { ring.push([x, y]); if (sk[t] / A > .3) ringSkin++; }
+  }
+  let near = 0;
+  if (ring.length) for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (sk[y * tw + x] / A > .3 && ring.some(r => Math.abs(r[0] - x) <= 4 && Math.abs(r[1] - y) <= 4)) near++;
+  /* 端の半分近くが変わったら、腕ではなく「紙面が画面いっぱい」とみなす */
+  const tight = some > (2 * (tw + th) - 4) * .4;
+  return { hand: (ringSkin >= 1 && near >= 2) || near >= 4, ring: ring.length >= 2, tight };
+}
+
+/* ---------- めくり判定 ---------- */
+const DIFF_TH = [0, .4, .22, .13, .08, .04];                       // ページ差の感度 1(鈍)〜5(敏)
+const STILL_T = [0, 26, 20, 15, 12, 9], STILL_F = [0, .02, .012, .007, .004, .0025]; // 静止判定の厳しさ 1(甘)〜5(厳)
+class TurnDetector {
+  constructor(o) { this.cfg = Object.assign({ diffLevel: 3, stillLevel: 3, stillMs: 600, hand: true }, o); this.reset(null); }
+  configure(o) { Object.assign(this.cfg, o); this.judged = null; }
+  reset(lastSig) {
+    this.prev = this.anchor = this.cur = this.clean = this.judged = null;
+    this.anchorT = 0; this.acc = 0; this.moved = true; this.last = lastSig || null; this.diff = 0; this.first = true;
+  }
+  /* rgba: 長辺640pxの画像。比較は640px、手の検出は320px、動きの検出は160pxで行う */
+  push(full, fw, fh, t) {
+    const g = toGray(full, fw * fh), hf = halfRGBA(full, fw, fh), rgba = hf.data, w = hf.w, h = hf.h, m = halfGray(halfGray(g, fw, fh), w, h), W = w >> 1, H = h >> 1;
+    const T = STILL_T[this.cfg.stillLevel], F = STILL_F[this.cfg.stillLevel];
+    const out = { state: 'moving', capture: false, motion: 1, diff: this.diff, progress: 0 };
+    if (!this.prev || this.prev.length !== m.length) {
+      if (this.last && this.last.length !== g.length) this.last = null;
+      if (this.clean && this.clean.m.length !== m.length) this.clean = null;
+      this.prev = this.anchor = m; this.anchorT = t; this.cur = { g, m, rgba, w, h }; return out;
+    }
+    const mot = changedFraction(m, this.prev, T), drift = changedFraction(m, this.anchor, T + 2);
+    this.prev = m; this.cur = { g, m, rgba, w, h }; out.motion = mot;
+    if (mot > F || drift > 2 * F) {
+      this.acc += Math.max(mot, drift); if (this.acc > .04) this.moved = true;
+      this.anchor = m; this.anchorT = t; this.judged = null; return out;
+    }
+    let need = this.first ? Math.max(1000, this.cfg.stillMs) : this.cfg.stillMs;
+    if (this.judged) { out.state = this.judged; out.progress = 1; return out; }
+    if (this.cfg.hand && this.clean) {
+      const r = handCheck(m, skinMap(rgba, w, h), this.clean, W, H);
+      if (r.hand && !r.tight) { out.state = 'hand'; return out; }
+      if (r.hand) { need += 1800; out.maybeHand = true; }          // 手か写真か区別できない → 長めに待って撮り、確認用の印を付ける
+      else if (r.ring) need += r.tight ? 400 : 1200;                                    // 端の変化だけなら（袖・本のずれ）少し長く待つ
+    }
+    const el = t - this.anchorT; out.progress = Math.min(1, el / need); out.state = 'still';
+    if (el < need) return out;
+    if (this.last && !this.moved) { this.judged = out.state = 'same'; return out; }
+    this.diff = out.diff = this.last ? comparePages(this.last, g, fw, fh) : 1;
+    if (this.diff < DIFF_TH[this.cfg.diffLevel]) { this.judged = out.state = 'same'; this._setClean(); }
+    else { this.judged = out.state = 'shot'; out.capture = true; }
+    return out;
+  }
+  _setClean() { const c = this.cur; this.clean = { m: c.m, skin: skinMap(c.rgba, c.w, c.h) }; }
+  /* 撮影が成立したら呼ぶ。このページを「直前のページ」として覚える */
+  commit() { this.last = this.cur.g; this._setClean(); this.moved = false; this.acc = 0; this.judged = 'shot'; this.first = false; }
+  /* 撮影に失敗したら呼ぶ。もう一度静止を待つ */
+  retry(t) { this.judged = null; this.moved = true; this.anchor = this.prev; this.anchorT = t; }
+}
+
+/* ---------- ページの輪郭検出 ---------- */
+function otsu(v) {
+  const h = new Float64Array(256); for (let i = 0; i < v.length; i++) h[v[i]]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * h[i];
+  let sb = 0, wb = 0, best = -1, th = 127;
+  for (let i = 0; i < 256; i++) { wb += h[i]; if (!wb) continue; const wf = v.length - wb; if (!wf) break; sb += i * h[i]; const d = sb / wb - (sum - sb) / wf, s = wb * wf * d * d; if (s > best) { best = s; th = i; } }
+  return th;
+}
+function morph(m, w, h, r, max) {   // max=true:膨張 / false:収縮
+  const t = new Uint8Array(w * h), o = new Uint8Array(w * h), hit = max ? 1 : 0;
+  for (let y = 0; y < h; y++) { let last = -1e9, nx = 0; for (let x = 0; x < w; x++) { let f = 1 - hit; for (nx = Math.max(0, x - r); nx <= Math.min(w - 1, x + r); nx++) if (m[y * w + nx] === hit) { f = hit; break; } t[y * w + x] = f; } }
+  for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { let f = 1 - hit; for (let ny = Math.max(0, y - r); ny <= Math.min(h - 1, y + r); ny++) if (t[ny * w + x] === hit) { f = hit; break; } o[y * w + x] = f; }
+  return o;
+}
+function largestBlob(m, w, h) {
+  const lab = new Int32Array(w * h), st = new Int32Array(w * h); let id = 0, best = 0, bestId = 0;
+  for (let i = 0; i < w * h; i++) if (m[i] && !lab[i]) {
+    let sp = 0, n = 0; st[sp++] = i; lab[i] = ++id;
+    while (sp) { const p = st[--sp], x = p % w; n++; if (x > 0 && m[p - 1] && !lab[p - 1]) { lab[p - 1] = id; st[sp++] = p - 1; } if (x < w - 1 && m[p + 1] && !lab[p + 1]) { lab[p + 1] = id; st[sp++] = p + 1; } if (p >= w && m[p - w] && !lab[p - w]) { lab[p - w] = id; st[sp++] = p - w; } if (p < w * (h - 1) && m[p + w] && !lab[p + w]) { lab[p + w] = id; st[sp++] = p + w; } }
+    if (n > best) { best = n; bestId = id; }
+  }
+  const o = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) o[i] = bestId && lab[i] === bestId ? 1 : 0;
+  return { mask: o, area: best };
+}
+function hullOf(mask, w, h) {
+  const pts = [];
+  for (let y = 0; y < h; y++) { let a = -1, b = -1; for (let x = 0; x < w; x++) if (mask[y * w + x]) { if (a < 0) a = x; b = x; } if (a >= 0) { pts.push([a, y], [a, y + 1], [b + 1, y], [b + 1, y + 1]); } }
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const p of pts) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  lo.pop(); up.pop(); return lo.concat(up);
+}
+function polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; }
+function cross(a, b, c, d) { const x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = d[0] - c[0], y2 = d[1] - c[1], k = x1 * y2 - y1 * x2; if (Math.abs(k) < 1e-9) return null; const t = ((c[0] - a[0]) * y2 - (c[1] - a[1]) * x2) / k; return [a[0] + t * x1, a[1] + t * y1]; }
+/* 外側に接する四角形になるまで、増える面積が最小の辺から取り除く（内容を切り落とさないため） */
+function hullToQuad(hull) {
+  let p = hull.slice();
+  while (p.length > 4) {
+    let bi = -1, ba = 1e18, bp = null; const n = p.length;
+    for (let i = 0; i < n; i++) {
+      const a = p[(i - 1 + n) % n], b = p[i], c = p[(i + 1) % n], d = p[(i + 2) % n], x = cross(a, b, d, c); if (!x) continue;
+      if ((x[0] - b[0]) * (b[0] - a[0]) + (x[1] - b[1]) * (b[1] - a[1]) < 0) continue;
+      const ar = polyArea([b, x, c]); if (ar < ba) { ba = ar; bi = i; bp = x; }
+    }
+    if (bi < 0) return null; const n2 = p.length, j = (bi + 1) % n2; p[bi] = bp; p.splice(j, 1);
+  }
+  return p.length === 4 ? p : null;
+}
+function orderQuad(q) {   // 左上→右上→右下→左下
+  const c = q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
+  const r = q.slice().sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+  let k = 0, m = 1e18; r.forEach((p, i) => { const s = p[0] + p[1]; if (s < m) { m = s; k = i; } });
+  return [0, 1, 2, 3].map(i => r[(k + i) % 4]);
+}
+function detectPage(rgba, w, h) {
+  const n = w * h, u = Math.max(w, h) / 320, L = new Uint8Array(n), P = new Uint8Array(n), D = new Uint8Array(n);
+  const rr = [], gg = [], bb = [], mg = Math.max(2, Math.round(4 * u));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < mg || y < mg || x >= w - mg || y >= h - mg) { const p = (y * w + x) * 4; rr.push(rgba[p]); gg.push(rgba[p + 1]); bb.push(rgba[p + 2]); }
+  const med = a => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, R = med(rr), G = med(gg), B = med(bb);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2], l = (77 * r + 150 * g + 29 * b) >> 8;
+    L[i] = l; P[i] = Math.max(0, l - (Math.max(r, g, b) - Math.min(r, g, b)));
+    D[i] = Math.min(255, Math.sqrt((r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2));
+  }
+  const grad = (x, y, nx, ny) => { const a = Math.round(x - nx * 1.6) , b = Math.round(y - ny * 1.6), c = Math.round(x + nx * 1.6), d = Math.round(y + ny * 1.6); if (a < 0 || b < 0 || c < 0 || d < 0 || a >= w || c >= w || b >= h || d >= h) return 0; const i = (b * w + a) * 4, j = (d * w + c) * 4; return Math.max(Math.abs(rgba[i] - rgba[j]), Math.abs(rgba[i + 1] - rgba[j + 1]), Math.abs(rgba[i + 2] - rgba[j + 2])); };
+  let best = null;
+  for (const v of [P, L, D]) {
+    const th = otsu(v); let m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = v[i] > th ? 1 : 0;
+    const r1 = Math.round(2 * u), r2 = Math.round(4 * u);
+    m = morph(morph(m, w, h, r2, true), w, h, r2, false); m = morph(morph(m, w, h, r1 + 1, false), w, h, r1 + 1, true);
+    const blob = largestBlob(m, w, h); if (blob.area < n * .1) continue;
+    const hull = hullOf(blob.mask, w, h), q0 = hullToQuad(hull); if (!q0) continue;
+    let q = orderQuad(q0); const qa = polyArea(q);
+    const inv = new Uint8Array(n); for (let i = 0; i < n; i++) inv[i] = blob.mask[i] ? 0 : 1;   // 内側の穴（写真など）は面積に含める
+    let outer = 0; { const st = [], seen = new Uint8Array(n); for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1); while (st.length) { const p = st.pop(); if (seen[p] || !inv[p]) continue; seen[p] = 1; outer++; const x = p % w; if (x > 0) st.push(p - 1); if (x < w - 1) st.push(p + 1); if (p >= w) st.push(p - w); if (p < n - w) st.push(p + w); } }
+    const solid = (n - outer) / qa; if (qa < n * .12 || qa > n * .97 || solid < .86) continue;
+    const e = .03; if (q.some(c => c[0] < -e * w || c[1] < -e * h || c[0] > w * (1 + e) || c[1] > h * (1 + e))) continue;
+    let okAng = true; for (let i = 0; i < 4; i++) { const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4], ux = a[0] - b[0], uy = a[1] - b[1], vx = c[0] - b[0], vy = c[1] - b[1], cs = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy)); if (Math.abs(cs) > .42) okAng = false; } if (!okAng) continue;
+    /* 各辺に実際の境目があるかを確かめ、直線を当て直す */
+    const lines = []; let mn = 1, avg = 0; const cx = (q[0][0] + q[2][0]) / 2, cy = (q[0][1] + q[2][1]) / 2;
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]); let nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len; if ((cx - a[0]) * nx + (cy - a[1]) * ny > 0) { nx = -nx; ny = -ny; }
+      const pts = []; const N = 40, rad = Math.max(3, 5 * u); let hit = 0;
+      for (let k = 0; k < N; k++) { const f = .06 + .88 * k / (N - 1), x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f; let gb = 0, db = 0; for (let d = -rad; d <= rad; d += .5) { const g = grad(x + nx * d, y + ny * d, nx, ny); if (g > gb) { gb = g; db = d; } } if (gb > 16) { hit++; pts.push([k, db]); } }
+      const s = hit / N; mn = Math.min(mn, s); avg += s / 4;
+      let c0 = 0, c1 = 0, use = pts;
+      for (let it = 0; it < 3 && use.length > 8; it++) { let sx = 0, sy = 0, sxx = 0, sxy = 0; for (const [k, d] of use) { sx += k; sy += d; sxx += k * k; sxy += k * d; } const m2 = use.length, dn = m2 * sxx - sx * sx; c1 = (m2 * sxy - sx * sy) / dn; c0 = (sy - c1 * sx) / m2; use = pts.filter(([k, d]) => Math.abs(d - c0 - c1 * k) < 1.5 * u); }
+      const pt = k => { const f = .06 + .88 * k / (N - 1), d = c0 + c1 * k; return [a[0] + (b[0] - a[0]) * f + nx * d, a[1] + (b[1] - a[1]) * f + ny * d]; };
+      lines.push([pt(0), pt(N - 1)]);
+    }
+    if (mn < .5 || avg < .7) continue;
+    const rq = [0, 1, 2, 3].map(i => cross(lines[(i + 3) % 4][0], lines[(i + 3) % 4][1], lines[i][0], lines[i][1]));
+    if (rq.every((c, i) => c && Math.hypot(c[0] - q[i][0], c[1] - q[i][1]) < 9 * u)) q = rq;
+    const score = solid * avg * Math.sqrt(qa / n); if (!best || score > best.score) best = { quad: q, score };
+  }
+  if (best) { const c = [0, 1].map(k => best.quad.reduce((s, p) => s + p[k] / 4, 0)); best.quad = best.quad.map(p => [0, 1].map(k => c[k] + (p[k] - c[k]) * .996)); }   // 机の縁が細く残らないよう、わずかに内側へ
+  return best;
+}
+
+/* ---------- 傾き・台形の補正 ---------- */
+function homography(W, H, q) {   // 出力(0..W,0..H) → 元画像の四角形
+  const s = [[0, 0], [W, 0], [W, H], [0, H]], A = [];
+  for (let i = 0; i < 4; i++) { const [x, y] = s[i], [X, Y] = q[i]; A.push([x, y, 1, 0, 0, 0, -X * x, -X * y, X], [0, 0, 0, x, y, 1, -Y * x, -Y * y, Y]); }
+  for (let c = 0; c < 8; c++) { let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;[A[c], A[p]] = [A[p], A[c]]; for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k]; } }
+  return A.map((r, i) => r[8] / r[i]);
+}
+function warp(src, sw, sh, q, maxLong) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let W = Math.max(d(q[0], q[1]), d(q[3], q[2])), H = Math.max(d(q[0], q[3]), d(q[1], q[2]));
+  const k = Math.min(1, maxLong / Math.max(W, H)); W = Math.max(16, Math.round(W * k)); H = Math.max(16, Math.round(H * k));
+  const M = homography(W, H, q), out = new Uint8ClampedArray(W * H * 4); let o = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+    const px = x + .5, py = y + .5, z = M[6] * px + M[7] * py + 1;
+    let X = (M[0] * px + M[1] * py + M[2]) / z - .5, Y = (M[3] * px + M[4] * py + M[5]) / z - .5;
+    if (X < 0) X = 0; else if (X > sw - 1.001) X = sw - 1.001; if (Y < 0) Y = 0; else if (Y > sh - 1.001) Y = sh - 1.001;
+    const x0 = X | 0, y0 = Y | 0, fx = X - x0, fy = Y - y0, i = (y0 * sw + x0) * 4, j = i + sw * 4, a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, e = fx * fy;
+    out[o] = src[i] * a + src[i + 4] * b + src[j] * c + src[j + 4] * e; out[o + 1] = src[i + 1] * a + src[i + 5] * b + src[j + 1] * c + src[j + 5] * e; out[o + 2] = src[i + 2] * a + src[i + 6] * b + src[j + 2] * c + src[j + 6] * e; out[o + 3] = 255;
+  }
+  return { data: out, w: W, h: H };
+}
+
+/* ---------- 文字を読みやすくする ----------
+   場所ごとの紙の明るさを推定して割り、影と黄ばみを除いてから、濃淡と輪郭を整える。 */
+function enhance(d, w, h, mode) {
+  const T = Math.max(16, Math.round(Math.max(w, h) / 48)), gw = Math.ceil(w / T), gh = Math.ceil(h / T), N = gw * gh, lum = new Float32Array(N), bg = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+  const st = Math.max(1, Math.floor(T / 20));
+  for (let ty = 0; ty < gh; ty++) for (let tx = 0; tx < gw; tx++) {
+    const hist = new Uint32Array(256), x1 = Math.min(w, (tx + 1) * T), y1 = Math.min(h, (ty + 1) * T); let c = 0;
+    for (let y = ty * T; y < y1; y += st) for (let x = tx * T; x < x1; x += st) { const p = (y * w + x) * 4; hist[(77 * d[p] + 150 * d[p + 1] + 29 * d[p + 2]) >> 8]++; c++; }
+    let s = 0, th = 255; while (th > 0 && (s += hist[th]) < c * .2) th--;
+    let r = 0, g = 0, b = 0, k = 0;
+    for (let y = ty * T; y < y1; y += st) for (let x = tx * T; x < x1; x += st) { const p = (y * w + x) * 4; if (((77 * d[p] + 150 * d[p + 1] + 29 * d[p + 2]) >> 8) >= th) { r += d[p]; g += d[p + 1]; b += d[p + 2]; k++; } }
+    const t = ty * gw + tx; bg[0][t] = r / k; bg[1][t] = g / k; bg[2][t] = b / k; lum[t] = (77 * r + 150 * g + 29 * b) / k / 256;
+  }
+  const srt = Float32Array.from(lum).sort(), P = srt[Math.floor(N * .8)]; let ok = new Uint8Array(N); const G = [0, 0, 0]; let kn = 0;
+  for (let t = 0; t < N; t++) if (lum[t] >= P * .85) { for (let c = 0; c < 3; c++) G[c] += bg[c][t]; kn++; }
+  for (let c = 0; c < 3; c++) G[c] /= kn || 1;
+  const gsat = (Math.max(...G) - Math.min(...G)) / Math.max(1, Math.max(...G)), colored = gsat > .38 || P < 70;   // 色付きの表紙などは白くしない
+  /* 写真や図は紙と区別する：色味が違う、または紙の明るさの曲面（2次式）より明らかに暗いタイルを除く */
+  const gr = G.map(v => v / Math.max(1, (G[0] + G[1] + G[2]) / 3)), bas = t => { const x = (t % gw) / gw - .5, y = Math.floor(t / gw) / gh - .5; return [1, x, y, x * x, x * y, y * y]; };
+  for (let t = 0; t < N; t++) { const a = (bg[0][t] + bg[1][t] + bg[2][t]) / 3; ok[t] = lum[t] >= P * .55 && [0, 1, 2].every(c => Math.abs(bg[c][t] / Math.max(1, a) - gr[c]) < .08) ? 1 : 0; }
+  let fit = null, use = ok.slice();
+  for (let it = 0; it < 5; it++) {
+    const A = Array.from({ length: 6 }, () => new Float64Array(7)); let k = 0;
+    for (let t = 0; t < N; t++) if (use[t]) { const v = bas(t); k++; for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) A[i][j] += v[i] * v[j]; A[i][6] += v[i] * lum[t]; } }
+    if (k < 24) break; for (let i = 0; i < 6; i++) A[i][i] += 1e-3 * k;
+    for (let c = 0; c < 6; c++) for (let r = 0; r < 6; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let j = c; j < 7; j++) A[r][j] -= f * A[c][j]; }
+    const w6 = A.map((r, i) => r[6] / r[i]); fit = t => bas(t).reduce((q, v, i) => q + v * w6[i], 0); for (let t = 0; t < N; t++) use[t] = ok[t] && lum[t] > fit(t) * .93 ? 1 : 0;
+  }
+  if (fit) for (let t = 0; t < N; t++) if (lum[t] < fit(t) * .75) ok[t] = 0;
+  const near = ok.slice(); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= gw || Y >= gh || near[Y * gw + X]) k++; } if (k < 6) ok[y * gw + x] = 0; }
+  if (!ok.some(v => v)) ok.fill(1);
+  for (let it = 0; it < gw + gh && ok.some(v => !v); it++) { const nk = ok.slice(); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const t = y * gw + x; if (ok[t]) continue; let k = 0; const s = [0, 0, 0]; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= gw || Y >= gh || !ok[Y * gw + X]) continue; for (let c = 0; c < 3; c++) s[c] += bg[c][Y * gw + X]; k++; } if (k) { for (let c = 0; c < 3; c++) bg[c][t] = s[c] / k; nk[t] = 1; } } ok = nk; }
+  const sm = bg.map(a => { const o = new Float32Array(N); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let s = 0, k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = Math.min(gw - 1, Math.max(0, x + dx)), Y = Math.min(gh - 1, Math.max(0, y + dy)); s += a[Y * gw + X]; k++; } o[y * gw + x] = s / k; } return o; });
+  const lut = new Uint8Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 4 / 255; let t = colored ? x : (x - .1) / (.94 - .1); t = t < 0 ? 0 : t > 1 ? 1 : t; lut[i] = Math.round(255 * (colored ? t : Math.pow(t, 1.2))); }
+  const Y3 = [new Float32Array(w), new Float32Array(w), new Float32Array(w)];
+  const rowL = (y, o) => { let p = y * w * 4; for (let x = 0; x < w; x++, p += 4) o[x] = .299 * d[p] + .587 * d[p + 1] + .114 * d[p + 2]; };
+  rowL(0, Y3[0]); rowL(0, Y3[1]); rowL(Math.min(1, h - 1), Y3[2]); const gray = mode === 'gray', amt = .8;
+  for (let y = 0; y < h; y++) {
+    const [U, C, D] = Y3, fy = Math.min(gh - 1, Math.max(0, (y + .5) / T - .5)), y0 = Math.min(gh - 1, fy | 0), y1 = Math.min(gh - 1, y0 + 1), wy = fy - y0; let p = y * w * 4;
+    for (let x = 0; x < w; x++, p += 4) {
+      const fx = Math.min(gw - 1, Math.max(0, (x + .5) / T - .5)), x0 = fx | 0, x1 = Math.min(gw - 1, x0 + 1), wx = fx - x0, a = (1 - wx) * (1 - wy), b = wx * (1 - wy), c = (1 - wx) * wy, e = wx * wy, i0 = y0 * gw + x0, i1 = y0 * gw + x1, i2 = y1 * gw + x0, i3 = y1 * gw + x1;
+      let r = sm[0][i0] * a + sm[0][i1] * b + sm[0][i2] * c + sm[0][i3] * e, g = sm[1][i0] * a + sm[1][i1] * b + sm[1][i2] * c + sm[1][i3] * e, bl = sm[2][i0] * a + sm[2][i1] * b + sm[2][i2] * c + sm[2][i3] * e;
+      if (colored) { const l = (r + g + bl) / 3, k = ((G[0] + G[1] + G[2]) / 3) / Math.max(20, l); r = g = bl = 255 / k; }
+      const xl = x ? x - 1 : 0, xr = x < w - 1 ? x + 1 : x; let s = C[x] - (U[x] + D[x] + C[xl] + C[xr]) / 4; s = Math.abs(s) < 3 ? 0 : s * amt;
+      let R = (d[p] + s) * 1020 / Math.max(20, r), Gv = (d[p + 1] + s) * 1020 / Math.max(20, g), B = (d[p + 2] + s) * 1020 / Math.max(20, bl);
+      R = R < 0 ? 0 : R > 1023 ? 1023 : R; Gv = Gv < 0 ? 0 : Gv > 1023 ? 1023 : Gv; B = B < 0 ? 0 : B > 1023 ? 1023 : B;
+      if (gray) { const v = lut[(R * .299 + Gv * .587 + B * .114) | 0]; d[p] = d[p + 1] = d[p + 2] = v; } else { d[p] = lut[R | 0]; d[p + 1] = lut[Gv | 0]; d[p + 2] = lut[B | 0]; }
+    }
+    Y3[0] = C; Y3[1] = D; Y3[2] = U; rowL(Math.min(h - 1, y + 2), Y3[2]);
+  }
+}
+/* 細かい輪郭と粗い輪郭の比。ぼけると小さくなる。文字がないページは null */
+function sharpness(d, w, h) {
+  const L = Math.max(8, Math.round(Math.max(w, h) / 170)), h1 = new Uint32Array(256), h4 = new Uint32Array(256); let n = 0;
+  for (let y = 0; y < h; y += 3) for (let x = 0; x < w - L; x += 2) { const p = (y * w + x) * 4 + 1; h1[Math.abs(d[p] - d[p + 8])]++; h4[Math.abs(d[p] - d[p + L * 4])]++; n++; }
+  const q = a => { let s = 0, i = 255; while (i > 0 && (s += a[i]) < n * .01) i--; return i; }, a = q(h1), b = q(h4);
+  return b < 25 ? null : a / b;
+}
+
+/* ---------- PDF ---------- */
+/* pages: [{jpeg:ArrayBuffer, w, h, rot}] → Blobに渡せる部品の配列。画像はJPEGのまま埋め込む */
+function buildPDF(pages, title) {
+  const parts = [], off = []; let len = 0; const enc = new TextEncoder();
+  const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.byteLength; };
+  const obj = (n, f) => { off[n] = len; put(n + ' 0 obj\n'); f(); put('\nendobj\n'); };
+  const hex = s => { let o = 'FEFF'; for (let i = 0; i < s.length; i++) o += s.charCodeAt(i).toString(16).padStart(4, '0'); return '<' + o.toUpperCase() + '>'; };
+  put(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  obj(1, () => put('<</Type/Catalog/Pages 2 0 R>>'));
+  obj(2, () => put('<</Type/Pages/Count ' + pages.length + '/Kids[' + pages.map((_, i) => (4 + i * 3) + ' 0 R').join(' ') + ']>>'));
+  obj(3, () => put('<<' + (title ? '/Title ' + hex(title) : '') + '/Producer(Mekuri Scan)>>'));
+  pages.forEach((p, i) => {
+    const n = 4 + i * 3, r = ((p.rot || 0) % 360 + 360) % 360, k = 841.89 / Math.max(p.w, p.h), W = p.w * k, H = p.h * k, sw = r % 180 !== 0, f = v => v.toFixed(2);   // 長辺をA4(297mm)に合わせる
+    const cm = r === 0 ? [W, 0, 0, H, 0, 0] : r === 90 ? [0, -W, H, 0, 0, W] : r === 180 ? [-W, 0, 0, -H, W, H] : [0, W, -H, 0, H, 0];
+    const cs = 'q ' + cm.map(f).join(' ') + ' cm /I Do Q';
+    obj(n, () => put('<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + f(sw ? H : W) + ' ' + f(sw ? W : H) + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>>>/Contents ' + (n + 1) + ' 0 R>>'));
+    obj(n + 1, () => put('<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream'));
+    obj(n + 2, () => { put('<</Type/XObject/Subtype/Image/Width ' + p.w + '/Height ' + p.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + p.jpeg.byteLength + '>>\nstream\n'); put(p.jpeg); put('\nendstream'); });
+  });
+  const x = len, total = 4 + pages.length * 3; let t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  for (let i = 1; i < total; i++) t += String(off[i]).padStart(10, '0') + ' 00000 n \n';
+  put(t + 'trailer\n<</Size ' + total + '/Root 1 0 R/Info 3 0 R>>\nstartxref\n' + x + '\n%%EOF\n');
+  return parts;
+}
+
+root.ScanCore = { halfRGBA, toGray, halfGray, changedFraction, comparePages, TurnDetector, detectPage, warp, enhance, sharpness, buildPDF, DIFF_TH };
+})(typeof self !== 'undefined' ? self : globalThis);
+</script>
+<script id="proc">
+/* 1枚分の補正。Workerで実行し、使えないときは画面側で実行する */
+async function processJPEG(buf, opt) {
+  const C = ScanCore, mk = (w, h) => typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const enc = async (cv, q) => { const b = cv.convertToBlob ? await cv.convertToBlob({ type: 'image/jpeg', quality: q }) : await new Promise(r => cv.toBlob(r, 'image/jpeg', q)); return b.arrayBuffer(); };
+  const shrink = (src, w, h, L) => { let k = L / Math.max(w, h), s = src, cw = w, ch = h, tmp = []; while (cw * .5 > w * k) { const c = mk(Math.round(cw / 2), Math.round(ch / 2)); c.getContext('2d').drawImage(s, 0, 0, c.width, c.height); s = c; cw = c.width; ch = c.height; tmp.push(c); } const o = mk(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))); o.getContext('2d', { willReadFrequently: true }).drawImage(s, 0, 0, o.width, o.height); tmp.forEach(c => c.width = 0); return o; };
+  const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' })), w = bmp.width, h = bmp.height;
+  const th = shrink(bmp, w, h, 420), out = { rw: w, rh: h, thumbR: await enc(th, .8), proc: null, reason: '', sharp: null };
+  const cv = mk(w, h), cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0); let id = cx.getImageData(0, 0, w, h);
+  if (opt.mode === 'none') out.reason = 'off';
+  else {
+    const s = shrink(bmp, w, h, 640), sd = s.getContext('2d').getImageData(0, 0, s.width, s.height), det = C.detectPage(sd.data, s.width, s.height);
+    if (!det) out.reason = 'edge';
+    else {
+      const q = det.quad.map(p => [p[0] * w / s.width, p[1] * h / s.height]), r = C.warp(id.data, w, h, q, opt.maxLong); id = null; cv.width = cv.height = 0;
+      out.sharp = C.sharpness(r.data, r.w, r.h); C.enhance(r.data, r.w, r.h, opt.mode);
+      const o = mk(r.w, r.h); o.getContext('2d').putImageData(new ImageData(r.data, r.w, r.h), 0, 0);
+      out.proc = await enc(o, .84); out.pw = r.w; out.ph = r.h; out.thumbP = await enc(shrink(o, r.w, r.h, 420), .8); o.width = o.height = 0;
+    }
+  }
+  if (id) out.sharp = C.sharpness(id.data, w, h);
+  if (bmp.close) bmp.close(); cv.width = cv.height = 0; return out;
+}
+</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), C = ScanCore, sleep = ms => new Promise(r => setTimeout(r, ms));
+const show = n => { for (const s of ['home', 'cam', 'review', 'detail']) $(s).hidden = s !== n; };
+let toastT; function toast(m, undo) { const t = $('toast'), b = t.lastElementChild; t.firstElementChild.textContent = m; b.hidden = !undo; b.onclick = () => { t.hidden = true; undo(); }; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, undo ? 6000 : 3500); }
+function ask(title, text, ok, num) { return new Promise(res => { $('aT').textContent = title; $('aP').textContent = text; $('aOk').textContent = ok; const n = $('aN'); n.hidden = !num; if (num) { n.value = num.value; n.min = 1; n.max = num.max; } $('shAsk').hidden = false; const end = v => { $('shAsk').hidden = true; res(v); }; $('aNo').onclick = () => end(null); $('aOk').onclick = () => end(num ? Math.max(1, Math.min(num.max, parseInt(n.value, 10) || num.value)) : true); }); }
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.sheet').hidden = true);
+
+/* ---------- 設定 ---------- */
+const CFG = { diffLevel: 3, stillLevel: 3, stillMs: 600, hand: true, mode: 'color', maxLong: 3508, cap: 'auto', dev: '', rot: 0 };
+try { Object.assign(CFG, JSON.parse(localStorage.getItem('mekuri-cfg') || '{}')); } catch (e) { }
+const saveCfg = () => { try { localStorage.setItem('mekuri-cfg', JSON.stringify(CFG)); } catch (e) { } };
+
+/* ---------- 端末内の保存（IndexedDB） ---------- */
+const DB = {
+  open() { return this.p || (this.p = new Promise((ok, ng) => { const r = indexedDB.open('mekuri-scan', 1); r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('sessions', { keyPath: 'id' }); d.createObjectStore('pages', { keyPath: 'id' }).createIndex('sid', 'sid'); d.createObjectStore('blobs'); }; r.onsuccess = () => { r.result.onclose = () => this.p = null; ok(r.result); }; r.onerror = () => { this.p = null; ng(r.error); }; })); },
+  async tx(mode, f) { const d = await this.open(); return new Promise((ok, ng) => { let t; try { t = d.transaction(['sessions', 'pages', 'blobs'], mode); } catch (e) { this.p = null; return ng(e); } let v; const S = n => t.objectStore(n); f(S, x => v = x); t.oncomplete = () => ok(v); t.onabort = t.onerror = () => ng(t.error || new Error('保存に失敗')); }); },
+  get(st, k) { return this.tx('readonly', (S, ret) => { S(st).get(k).onsuccess = e => ret(e.target.result); }); }
+};
+
+/* ---------- スキャン1束の状態 ---------- */
+let ses = null, pages = new Map(), retake = null;
+const strip = s => ({ id: s.id, at: s.at, order: s.order, lastSig: s.lastSig || null });
+async function openSession(id) {
+  const s = await DB.get('sessions', id); if (!s) return false;
+  const list = await DB.tx('readonly', (S, ret) => { S('pages').index('sid').getAll(id).onsuccess = e => ret(e.target.result); });
+  ses = s; pages = new Map(list.map(p => [p.id, p])); ses.order = ses.order.filter(i => pages.has(i));
+  list.sort((a, b) => a.t - b.t).forEach(p => { if (!ses.order.includes(p.id)) ses.order.push(p.id); if (p.status === 'wait') enqueue(p.id); });
+  return true;
+}
+const saveOrder = () => DB.tx('readwrite', S => S('sessions').put(strip(ses)));
+const savePage = p => DB.tx('readwrite', S => S('pages').put(p));
+async function deleteSession(id) { await DB.tx('readwrite', S => { S('sessions').delete(id); S('pages').index('sid').getAllKeys(id).onsuccess = e => e.target.result.forEach(k => { S('pages').delete(k); S('blobs').delete(k + ':raw'); S('blobs').delete(k + ':proc'); }); }); }
+
+/* ---------- 補正の順番待ち（1枚ずつ） ---------- */
+const queue = []; let working = null, worker = null, waiters = [];
+function runWorker(buf, opt) {
+  return new Promise((ok, ng) => {
+    if (worker === false) return ng(new Error('no worker'));
+    try {
+      if (!worker) { const u = URL.createObjectURL(new Blob([$('core').textContent, $('proc').textContent, 'onmessage=async e=>{try{postMessage({r:await processJPEG(e.data.buf,e.data.opt)})}catch(x){postMessage({x:String(x)})}}'], { type: 'text/javascript' })); worker = new Worker(u); }
+    } catch (e) { worker = false; return ng(e); }
+    const w = worker, to = setTimeout(() => { w.terminate(); worker = false; ng(new Error('timeout')); }, 45000);
+    w.onmessage = e => { clearTimeout(to); e.data.r ? ok(e.data.r) : ng(new Error(e.data.x)); };
+    w.onerror = e => { clearTimeout(to); w.terminate(); worker = false; ng(new Error(e.message)); };
+    w.postMessage({ buf, opt });
+  });
+}
+function enqueue(id) { if (!queue.includes(id)) queue.push(id); pump(); }
+async function pump() {
+  if (working) return;
+  while (queue.length) {
+    const id = working = queue.shift(), ver = pages.get(id)?.ver;
+    try {
+      const buf = await DB.get('blobs', id + ':raw'); if (buf && pages.has(id)) {
+        const opt = { mode: CFG.mode, maxLong: CFG.maxLong }; let r;
+        try { r = await runWorker(buf, opt); } catch (e) { r = await processJPEG(buf, opt).catch(() => ({ reason: 'error', proc: null })); }
+        const p = pages.get(id);
+        if (p && p.ver === ver) {
+          Object.assign(p, { status: r.proc ? 'ok' : 'raw', use: r.proc ? 'proc' : 'raw', reason: r.reason, sharp: r.sharp ?? null, pw: r.pw, ph: r.ph, rw: r.rw || p.rw, rh: r.rh || p.rh, thumbR: r.thumbR || p.thumbR, thumbP: r.thumbP || null });
+          await DB.tx('readwrite', S => { S('pages').put(p); if (r.proc) S('blobs').put(r.proc, id + ':proc'); else S('blobs').delete(id + ':proc'); });
+        }
+      }
+    } catch (e) { const p = pages.get(id); if (p) { p.status = p.use = 'raw'; p.reason = 'error'; } }
+    working = null; if (!$('review').hidden) drawGrid(); if (!$('detail').hidden && cur === id) drawDetail();
+  }
+  waiters.splice(0).forEach(f => f());
+}
+const settled = () => working || queue.length ? new Promise(r => waiters.push(r)) : Promise.resolve();
+
+/* ---------- 音 ---------- */
+let ac = null;
+function initSound() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { } try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch (e) { } }
+function tone(f, at, d, v = .5) { if (!ac) return; if (ac.state !== 'running') ac.resume(); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); }
+const SND = { shot() { tone(1568, 0, .12); tone(2093, .09, .2); }, hand() { tone(330, 0, .25); }, err() { tone(220, 0, .2); tone(196, .25, .35); }, tick() { tone(660, 0, .08, .3); } };
+
+/* ---------- 画面の自動ロック防止 ---------- */
+let lock = null;
+async function keepAwake() { if (!('wakeLock' in navigator)) { toast('この環境では自動ロックを防げません。設定で画面ロックを長くしてください'); return; } try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch (e) { lock = null; } }
+function letSleep() { if (lock) lock.release().catch(() => { }); lock = null; }
+
+/* ---------- カメラ ---------- */
+const MAXPX = 16.7e6;       // iOSのCanvas上限を超えないように抑える
+const cam = { stream: null, video: null, on: false, run: 'idle', busy: false, how: 'frame', gen: 0, small: null };
+const det = new C.TurnDetector(CFG), smallCv = document.createElement('canvas'), grabCv = document.createElement('canvas');
+function snapSmall(src, w, h) { const k = 640 / Math.max(w, h), W = Math.round(w * k / 16) * 16, H = Math.round(h * k / 16) * 16; if (smallCv.width !== W || smallCv.height !== H) { smallCv.width = W; smallCv.height = H; } const x = smallCv.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'medium'; x.drawImage(src, 0, 0, W, H); return { data: x.getImageData(0, 0, W, H).data, w: W, h: H }; }
+const withTimeout = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error('timeout'); })]);
+const area = () => cam.video ? cam.video.videoWidth * cam.video.videoHeight : 0;
+async function openCamera() {
+  closeCamera(); const gen = ++cam.gen;
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Insecure' });
+  /* 2回目以降の映像が小さく表示されるiOS 27の不具合を避けるため、毎回 video 要素を作り直す */
+  const v = document.createElement('video'); v.playsInline = v.muted = v.autoplay = true; v.setAttribute('playsinline', ''); $('stage').prepend(v); cam.video = v;
+  const size = { width: { ideal: 4032 }, height: { ideal: 3024 } };
+  let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(CFG.dev ? { deviceId: { exact: CFG.dev } } : { facingMode: { ideal: 'environment' } }), ...size } }); }
+  catch (e) { if (!CFG.dev || e.name === 'NotAllowedError') throw e; CFG.dev = ''; saveCfg(); st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...size } }); }
+  if (gen !== cam.gen) { st.getTracks().forEach(t => t.stop()); return; }
+  cam.stream = st; const tr = cam.track = st.getVideoTracks()[0]; v.srcObject = st; await v.play().catch(() => { });
+  for (let i = 0; i < 60 && !v.videoWidth; i++) await sleep(50);
+  if (!v.videoWidth) throw Object.assign(new Error(), { name: 'NoFrame' });
+  tr.onended = () => { if (cam.on) camError({ name: 'Ended' }); };
+  /* 端末が答える最大値を試し、実際に得られた中で一番大きい設定を使う */
+  const cap = tr.getCapabilities ? tr.getCapabilities() : {}, cw = cap.width?.max || 0, ch = cap.height?.max || 0; let best = { a: area(), c: size };
+  if (tr.applyConstraints && cw * ch > best.a * 1.05) for (const [w, h] of [[cw, ch], [4032, 3024], [3840, 2160], [1920, 1440]]) {
+    if (w * h <= best.a * 1.05) continue; const c = { width: { ideal: w }, height: { ideal: h } };
+    try { await withTimeout(tr.applyConstraints(c), 3000); await sleep(400); if (area() > best.a) best = { a: area(), c }; } catch (e) { }
+  }
+  if (area() < best.a) { try { await tr.applyConstraints(best.c); await sleep(300); } catch (e) { } }
+  if (gen !== cam.gen) return;
+  await chooseMethod(); cam.on = true; showRes(); listCameras(); loop(gen);
+}
+/* 静止画撮影(ImageCapture)の方が大きいときだけ使う。撮れるかどうかは実際に試して決める */
+async function chooseMethod() {
+  cam.how = 'frame'; cam.pw = 0; if (CFG.cap === 'frame' || !('ImageCapture' in window)) return;
+  try {
+    cam.ic = new ImageCapture(cam.track); const pc = await withTimeout(cam.ic.getPhotoCapabilities(), 3000), W = pc.imageWidth?.max || 0, H = pc.imageHeight?.max || 0; if (!W || !H) return;
+    if (CFG.cap === 'photo' || W * H > area() * 1.1) { cam.opt = { imageWidth: W, imageHeight: H }; const im = await decode(await withTimeout(cam.ic.takePhoto(cam.opt), 6000)); if (CFG.cap === 'photo' || im.naturalWidth * im.naturalHeight > area() * 1.1) { cam.how = 'photo'; cam.pw = im.naturalWidth; cam.ph = im.naturalHeight; } }
+  } catch (e) { if (CFG.cap === 'photo') toast('静止画撮影が使えないため、映像から切り出します'); }
+}
+function decode(blob) { return new Promise((ok, ng) => { const u = URL.createObjectURL(blob), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => { URL.revokeObjectURL(u); ng(new Error('decode')); }; i.src = u; }); }
+function showRes() { const w = cam.how === 'photo' ? cam.pw : cam.video.videoWidth, h = cam.how === 'photo' ? cam.ph : cam.video.videoHeight; $('res').textContent = `${w}×${h}（${(w * h / 1e6).toFixed(1)}MP）` + (cam.how === 'photo' ? ' 静止画' : ''); }
+async function listCameras() { try { const d = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'videoinput'), s = $('sDev'); s.replaceChildren(new Option('自動（背面カメラ）', ''), ...d.map((x, i) => new Option(x.label || 'カメラ' + (i + 1), x.deviceId))); s.value = CFG.dev; $('lDev').hidden = d.length < 2; } catch (e) { } }
+function closeCamera() { cam.gen++; cam.on = false; clearTimeout(cam.timer); if (cam.stream) cam.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); if (cam.video) { cam.video.srcObject = null; cam.video.remove(); } cam.stream = cam.video = cam.track = cam.ic = null; grabCv.width = grabCv.height = 0; }
+function camError(e) {
+  const m = { NotAllowedError: 'カメラが許可されていません。アドレスバーのページメニューから、このサイトのカメラを「許可」にしてください', NotFoundError: 'カメラが見つかりません', NotReadableError: 'ほかのアプリがカメラを使っています。閉じてからやり直してください', Insecure: 'HTTPSのページで開いてください。ファイルを直接開くとカメラは使えません', Ended: 'カメラが止まりました。「自動で再開」を押してください' }[e.name] || 'カメラを開始できませんでした。もう一度お試しください';
+  setRun('idle'); cam.need = true; status('stop', m); SND.err();
+}
+
+/* ---------- 撮影画面 ---------- */
+const COL = { ok: 'var(--ok)', wait: 'var(--wait)', stop: 'var(--stop)', move: 'var(--move)', off: 'var(--sub)' };
+function status(c, m, p = 0) { $('cam').style.setProperty('--c', COL[c]); if ($('msg').textContent !== m) $('msg').textContent = m; $('pg').firstElementChild.style.width = p * 100 + '%'; }
+function setRun(r) { cam.run = r; $('bRun').textContent = r === 'run' || r === 'count' ? '一時停止' : ses && ses.order.length && !retake ? '自動で再開' : '自動で開始'; $('bRun').classList.toggle('pri', r === 'idle'); if (r === 'idle') { $('cd').hidden = true; status('off', retake ? 'ページを置いて、白いボタンで撮影' : '枠にページ全体と、まわりの机が少し入るように合わせる'); } }
+const drawCount = () => { $('cnt').textContent = ses.order.length; };
+async function enterCamera() {
+  show('cam'); drawCount(); $('ret').hidden = !retake; if (retake) $('ret').textContent = (ses.order.indexOf(retake) + 1) + '枚目を撮り直し'; $('bDone').textContent = retake ? 'やめる' : '完了'; $('bRot').textContent = `向き ${CFG.rot}°`;
+  $('res').textContent = 'カメラ準備中'; $('dpi').hidden = true; setRun('idle'); cam.need = false; keepAwake();
+  try { await openCamera(); } catch (e) { camError(e); }
+}
+function leaveCamera() { setRun('idle'); closeCamera(); letSleep(); }
+async function start() {
+  if (cam.need || !cam.on) { cam.need = false; status('off', 'カメラ準備中'); try { await openCamera(); } catch (e) { return camError(e); } if (!cam.on) return; }
+  setRun('count'); const g = cam.gen; status('wait', '画面から手を離してください');
+  for (let i = 3; i > 0; i--) { $('cd').hidden = false; $('cd').textContent = i; SND.tick(); await sleep(800); if (cam.run !== 'count' || g !== cam.gen) { $('cd').hidden = true; return; } }
+  $('cd').hidden = true; const L = !retake && ses.lastSig; det.configure(CFG); det.reset(L ? new Uint8Array(L) : null); setRun('run');
+}
+function loop(gen) {
+  if (gen !== cam.gen || !cam.on) return; const t = performance.now(), v = cam.video;
+  if (v.readyState >= 2 && !document.hidden) {
+    const s = cam.small = snapSmall(v, v.videoWidth, v.videoHeight); let o = null;
+    if (cam.run === 'run') { o = det.push(s.data, s.w, s.h, t); onDetect(o, t); if (!$('shSet').hidden) $('live').textContent = `動き ${(o.motion * 100).toFixed(1)}% ／ 直前のページとの差 ${Math.round(o.diff * 100)}%（${Math.round(C.DIFF_TH[CFG.diffLevel] * 100)}%以上で撮影）`; }
+    if (!(cam.qt > t - 700) && (!o || o.state !== 'moving')) { cam.qt = t; drawQuad(s); }
+  }
+  cam.timer = setTimeout(() => loop(gen), Math.max(20, 100 - (performance.now() - t)));
+}
+let handAt = 0;
+function onDetect(o, t) {
+  if (o.state !== 'hand') handAt = 0;
+  if (o.state === 'moving') status('move', '動いています');
+  else if (o.state === 'still') status('wait', '静止を確認中', o.progress);
+  else if (o.state === 'same') status('ok', '撮影済みのページです。めくってください');
+  else if (o.state === 'hand') { if (!handAt) handAt = t; status('stop', '手が写っています。離すと撮影します'); if (handAt > 0 && t - handAt > 2500) { SND.hand(); handAt = t + 6000; } }
+  else if (o.capture) shoot(false, o.maybeHand); else if (!cam.busy) status('ok', '撮影しました。めくってください');
+}
+function drawQuad(s) {
+  const h = C.halfRGBA(s.data, s.w, s.h), d = C.detectPage(h.data, h.w, h.h), cv = $('ov'), r = $('stage').getBoundingClientRect(), W = cv.clientWidth, H = cv.clientHeight, dp = Math.min(2, devicePixelRatio || 1); cv.width = W * dp; cv.height = H * dp; const x = cv.getContext('2d'), e = $('dpi'); e.hidden = false;
+  if (!d) { e.textContent = 'ページの枠を検出できません'; e.classList.add('low'); return; }
+  const k = Math.min(W / h.w, H / h.h), ox = (W - h.w * k) / 2, oy = (H - h.h * k) / 2; x.scale(dp, dp); x.strokeStyle = '#4be39a'; x.lineWidth = 3; x.beginPath(); d.quad.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](ox + p[0] * k, oy + p[1] * k)); x.closePath(); x.stroke();
+  const q = d.quad, L = Math.max(Math.hypot(q[0][0] - q[3][0], q[0][1] - q[3][1]), Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1])), full = cam.how === 'photo' ? Math.max(cam.pw, cam.ph) : Math.max(cam.video.videoWidth, cam.video.videoHeight), dpi = Math.round(L / Math.max(h.w, h.h) * full / 11.69 / 5) * 5;
+  e.textContent = `A4なら約${dpi}dpi` + (dpi < 200 ? '（近づけると鮮明）' : ''); e.classList.toggle('low', dpi < 200);
+}
+const toJPEG = cv => new Promise((ok, ng) => cv.toBlob(b => b ? ok(b) : ng(new Error('encode')), 'image/jpeg', .93));
+async function shoot(manual, maybeHand) {
+  if (cam.busy || !cam.on || !cam.small) return; cam.busy = true;
+  try {
+    /* まず今の映像を最大解像度で確保する（静止画撮影が失敗したときの控えにもなる） */
+    const v = cam.video, k = Math.min(1, Math.sqrt(MAXPX / area())); grabCv.width = Math.round(v.videoWidth * k); grabCv.height = Math.round(v.videoHeight * k); grabCv.getContext('2d').drawImage(v, 0, 0, grabCv.width, grabCv.height);
+    const s = snapSmall(grabCv, grabCv.width, grabCv.height), now = performance.now();
+    if (manual) det.push(s.data, s.w, s.h, now);
+    else { const m = C.halfGray(C.halfGray(C.toGray(s.data, s.w * s.h), s.w, s.h), s.w >> 1, s.h >> 1); if (C.changedFraction(m, det.cur.m, 16) > .02) { det.retry(now); return; } }   // 確保した瞬間に動いていたら撮り直す
+    det.commit(); const sig = det.last.slice(); let blob = null;
+    if (cam.how === 'photo') try {
+      const im = await decode(await withTimeout(cam.ic.takePhoto(cam.opt), 6000)), side = (im.naturalWidth > im.naturalHeight) !== (grabCv.width > grabCv.height);
+      const kk = Math.min(1, Math.sqrt(MAXPX / (im.naturalWidth * im.naturalHeight))), W = Math.round(im.naturalWidth * kk), H = Math.round(im.naturalHeight * kk), c = document.createElement('canvas'); c.width = side ? H : W; c.height = side ? W : H; const x = c.getContext('2d');
+      if (side) { x.translate(c.width, 0); x.rotate(Math.PI / 2); } x.drawImage(im, 0, 0, W, H); const p = snapSmall(c, c.width, c.height);
+      if (p.w === s.w && p.h === s.h && C.comparePages(sig, C.toGray(p.data, p.w * p.h), p.w, p.h) < .5) blob = await toJPEG(c); c.width = 0;
+    } catch (e) { cam.how = 'frame'; showRes(); toast('静止画撮影に失敗したため、映像からの切り出しに切り替えました'); }
+    SND.shot(); const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); $('cnt').textContent = retake ? ses.order.length : ses.order.length + 1; status('ok', '撮影しました。めくってください');
+    await storeShot(await (blob || await toJPEG(grabCv)).arrayBuffer(), sig, !!maybeHand);
+  } catch (e) {
+    drawCount(); SND.err(); setRun('idle'); status('stop', e && /quota/i.test(e.name + e.message) ? 'iPhoneの空き容量が足りず保存できません。空きを作って再開してください' : 'この1枚を保存できませんでした。もう一度撮影してください');
+  } finally { cam.busy = false; }
+}
+async function storeShot(raw, sig, hand) {
+  const id = retake || ses.id + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), old = pages.get(id);
+  const p = { id, sid: ses.id, t: old ? old.t : Date.now(), rot: CFG.rot, status: 'wait', use: 'raw', hand, ver: (old?.ver || 0) + 1, thumbR: null, thumbP: null }, order = old ? ses.order : ses.order.concat(id), next = { ...strip(ses), order, lastSig: old ? ses.lastSig : sig.buffer };
+  await DB.tx('readwrite', S => { S('sessions').put(next); S('pages').put(p); S('blobs').put(raw, id + ':raw'); S('blobs').delete(id + ':proc'); });   // 1枚ごとに保存
+  ses = next; pages.set(id, p); enqueue(id); drawCount(); if (retake) { retake = null; leaveCamera(); cur = id; openDetail(id); toast('撮り直しました'); }
+}
+
+/* ---------- 確認一覧 ---------- */
+const urls = new Map(); function urlOf(key, buf) { const o = urls.get(key); if (o && o.buf === buf) return o.u; if (o) URL.revokeObjectURL(o.u); const u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); urls.set(key, { buf, u }); return u; }
+function notes(p) { const a = []; if (p.status === 'wait') a.push('補正中'); else { if (p.reason === 'edge') a.push('枠を検出できず'); if (p.reason === 'error') a.push('補正できず'); if (p.sharp != null && p.sharp < .32) a.push('ピンぼけ?'); } if (p.hand) a.push('手の確認'); return a; }
+function drawGrid() {
+  const g = $('grid'), top = g.scrollTop; $('rTitle').textContent = `${ses.order.length}枚`; $('bPdf').disabled = $('bRotAll').disabled = !ses.order.length;
+  g.replaceChildren(...ses.order.map((id, i) => {
+    const p = pages.get(id), b = document.createElement('button'), x = document.createElement('span'), n = document.createElement('span'); b.className = 'pg'; b.dataset.id = id; b.setAttribute('aria-label', `${i + 1}枚目を開く`); x.className = 'bx' + (p.rot % 180 ? ' side' : ''); x.style.setProperty('--r', p.rot + 'deg');
+    const th = p.use === 'proc' ? p.thumbP : p.thumbR; if (th) { const m = new Image(); m.alt = ''; m.src = urlOf(id + p.use, th); x.append(m); }
+    n.className = 'n num'; n.textContent = i + 1; b.append(x, n); for (const t of notes(p)) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = t; b.append(s); } b.onclick = () => openDetail(id); return b;
+  })); g.scrollTop = top;
+}
+function openReview() { show('review'); drawGrid(); }
+
+/* ---------- 1枚の確認 ---------- */
+let cur = null, dUrl = null;
+function openDetail(id) { cur = id; show('detail'); $('view').classList.remove('zoom'); drawDetail(); }
+async function drawDetail() {
+  const id = cur, p = pages.get(id), i = ses.order.indexOf(id), n = ses.order.length; $('dTitle').textContent = `${i + 1} / ${n}`; $('dPrev').disabled = $('dUp').disabled = i === 0; $('dNext').disabled = $('dDn').disabled = i === n - 1;
+  $('dUse').disabled = p.status !== 'ok'; $('dUse').textContent = p.use === 'proc' ? '元画像にする' : '補正版にする';
+  const w = p.use === 'proc' ? p.pw : p.rw, h = p.use === 'proc' ? p.ph : p.rh, nt = notes(p); $('dInfo').textContent = [p.use === 'proc' ? '補正版' : '元画像', w ? `${w}×${h}` : '', ...nt].filter(Boolean).join('・');
+  const buf = await DB.get('blobs', id + ':' + p.use); if (cur !== id || !buf) return; if (dUrl) URL.revokeObjectURL(dUrl); dUrl = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); const im = $('dImg'); im.onload = layoutDetail; im.src = dUrl; im.alt = `${i + 1}枚目`;
+}
+function layoutDetail() { const im = $('dImg'), v = $('view'), p = pages.get(cur); if (!p || !im.naturalWidth) return; const z = v.classList.contains('zoom'), side = p.rot % 180, w = im.naturalWidth, h = im.naturalHeight, k = z ? Math.max(.6, v.clientWidth * 2.4 / (side ? h : w)) : Math.min(v.clientWidth / (side ? h : w), v.clientHeight / (side ? w : h)), W = w * k, H = h * k, bw = side ? H : W, bh = side ? W : H; im.style.width = W + 'px'; im.style.height = H + 'px'; im.style.left = Math.max(v.clientWidth, bw) / 2 + 'px'; im.style.top = Math.max(v.clientHeight, bh) / 2 + 'px'; im.style.transform = `translate(-50%,-50%) rotate(${p.rot}deg)`; }
+$('view').onclick = e => { const v = $('view'), fx = e.clientX / innerWidth; v.classList.toggle('zoom'); layoutDetail(); v.scrollLeft = (v.scrollWidth - v.clientWidth) * fx; };
+addEventListener('resize', () => { if (!$('detail').hidden) layoutDetail(); });
+const rotate = async d => { const p = pages.get(cur); p.rot = (p.rot + d + 360) % 360; layoutDetail(); await savePage(p); };
+const step = d => { const i = ses.order.indexOf(cur) + d; if (ses.order[i]) openDetail(ses.order[i]); };
+const moveTo = async j => { const o = ses.order, i = o.indexOf(cur); o.splice(i, 1); o.splice(j, 0, cur); await saveOrder(); drawDetail(); toast(`${j + 1}枚目に移動しました`); };
+$('dBack').onclick = openReview; $('dPrev').onclick = () => step(-1); $('dNext').onclick = () => step(1); $('dL').onclick = () => rotate(-90); $('dR').onclick = () => rotate(90);
+$('dUp').onclick = () => moveTo(ses.order.indexOf(cur) - 1); $('dDn').onclick = () => moveTo(ses.order.indexOf(cur) + 1);
+$('dMv').onclick = async () => { const n = await ask('何枚目に移動しますか', `1〜${ses.order.length}`, '移動する', { value: ses.order.indexOf(cur) + 1, max: ses.order.length }); if (n) moveTo(n - 1); };
+$('dUse').onclick = async () => { const p = pages.get(cur); p.use = p.use === 'proc' ? 'raw' : 'proc'; await savePage(p); drawDetail(); };
+$('dRe').onclick = () => { initSound(); retake = cur; enterCamera(); };
+$('dDel').onclick = async () => {
+  const id = cur, i = ses.order.indexOf(id), p = pages.get(id); ses.order.splice(i, 1); pages.delete(id); await saveOrder(); const nx = ses.order[Math.min(i, ses.order.length - 1)]; nx ? openDetail(nx) : openReview();
+  const s = ses; let gone = false; const fin = setTimeout(() => { if (!gone) DB.tx('readwrite', S => { S('pages').delete(id); S('blobs').delete(id + ':raw'); S('blobs').delete(id + ':proc'); }); }, 6500);
+  await DB.tx('readwrite', S => S('pages').put({ ...p, sid: 'trash' })); toast(`${i + 1}枚目を削除しました`, async () => { gone = true; clearTimeout(fin); if (ses?.id !== s.id) return; pages.set(id, p); ses.order.splice(i, 0, id); await DB.tx('readwrite', S => { S('pages').put(p); S('sessions').put(strip(ses)); }); if (p.status === 'wait') enqueue(id); if ($('cam').hidden) openDetail(id); });
+};
+
+/* ---------- PDF ---------- */
+let pdfParts = null, pdfJob = 0;
+const pad = n => String(n).padStart(2, '0'), stamp = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+const cleanName = s => (s.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'scan_' + stamp(new Date())) + '.pdf';
+$('bPdf').onclick = async () => {
+  const job = ++pdfJob; pdfParts = null; $('shPdf').hidden = false; $('pBody').hidden = true; $('pTitle').textContent = 'PDFを作成しています'; $('pInfo').textContent = working || queue.length ? '残りの補正を待っています' : ''; await settled();
+  try {
+    const list = []; for (const [i, id] of ses.order.entries()) { if (job !== pdfJob || $('shPdf').hidden) return; const p = pages.get(id), jpeg = await DB.get('blobs', id + ':' + p.use); let w = p.use === 'proc' ? p.pw : p.rw, h = p.use === 'proc' ? p.ph : p.rh; if (!w) { const im = await decode(new Blob([jpeg], { type: 'image/jpeg' })); w = im.naturalWidth; h = im.naturalHeight; } list.push({ jpeg, w, h, rot: p.rot }); $('pInfo').textContent = `${i + 1} / ${ses.order.length}枚`; }
+    pdfParts = new Blob(C.buildPDF(list), { type: 'application/pdf' }); $('pTitle').textContent = 'PDFができました'; $('pInfo').textContent = `${list.length}ページ・${(pdfParts.size / 1048576).toFixed(1)}MB`; $('pName').value = 'scan_' + stamp(new Date()) + '.pdf'; $('pBody').hidden = false;
+  } catch (e) { $('pTitle').textContent = 'PDFを作成できませんでした'; $('pInfo').textContent = '撮影した画像は残っています。Safariのほかのタブを閉じて、もう一度お試しください。'; }
+};
+$('pShare').onclick = async () => {
+  if (!pdfParts) return; const f = new File([pdfParts], cleanName($('pName').value), { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); $('shPdf').hidden = true; toast('保存を確認したら、ホームからこのスキャンを削除できます'); } catch (e) { if (e.name !== 'AbortError') { toast('共有シートを開けないため、ダウンロードに切り替えます'); download(f); } } } else download(f);
+};
+function download(f) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+
+/* ---------- ホーム ---------- */
+async function goHome() {
+  show('home'); ses = null; pages = new Map(); queue.length = 0; for (const o of urls.values()) URL.revokeObjectURL(o.u); urls.clear();
+  try {
+    const d = await DB.tx('readwrite', (S, ret) => { const o = {}; ret(o); S('sessions').getAll().onsuccess = e => { o.s = e.target.result; }; S('pages').index('sid').getAllKeys('trash').onsuccess = e => e.target.result.forEach(k => { S('pages').delete(k); S('blobs').delete(k + ':raw'); S('blobs').delete(k + ':proc'); }); });
+    const list = d.s.sort((a, b) => b.at - a.at), els = [];
+    for (const s of list) {
+      if (!s.order.length) { deleteSession(s.id); continue; }
+      const p = await DB.get('pages', s.order[0]), r = document.createElement('div'), im = new Image(), t = document.createElement('div'), b = document.createElement('b'), sm = document.createElement('small'), o = document.createElement('button'), x = document.createElement('button'), dt = new Date(s.at); r.className = 'sess'; im.alt = ''; const th = p && (p.thumbP || p.thumbR); if (th) im.src = urlOf('h' + s.id, th);
+      b.textContent = `${s.order.length}枚`; sm.textContent = `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`; t.append(b, sm); o.textContent = '開く'; o.onclick = async () => { if (await openSession(s.id)) openReview(); }; x.textContent = '削除'; x.className = 'bad'; x.onclick = async () => { if (await ask('このスキャンを削除しますか', `${s.order.length}枚の画像をiPhoneから消します。元に戻せません。`, '削除する')) { await deleteSession(s.id); goHome(); } }; r.append(im, t, o, x); els.push(r);
+    }
+    $('list').replaceChildren(...els); $('hList').hidden = !els.length;
+  } catch (e) { $('warn').hidden = false; $('warn').textContent = '端末内に保存できない状態です。プライベートブラウズを終了してから開いてください。'; }
+}
+$('bNew').onclick = async () => { initSound(); retake = null; navigator.storage?.persist?.().catch(() => { }); const now = Date.now(); ses = { id: 's' + now, at: now, order: [], lastSig: null }; pages = new Map(); enterCamera(); };
+$('bRun').onclick = () => { initSound(); if (cam.run === 'idle') start(); else { setRun('idle'); status('off', '一時停止中'); } };
+$('bShot').onclick = () => { initSound(); if (cam.run === 'count') setRun('idle'); if (!cam.on) return toast('カメラの準備を待ってください'); shoot(true, false); };
+const waitShot = async () => { for (let i = 0; i < 100 && cam.busy; i++) await sleep(50); };
+$('bDone').onclick = async () => { setRun('idle'); await waitShot(); const r = retake; retake = null; leaveCamera(); if (r) return openDetail(r); ses.order.length ? openReview() : goHome(); };
+$('bExit').onclick = async () => { setRun('idle'); await waitShot(); retake = null; leaveCamera(); goHome(); };
+$('bHome').onclick = goHome; $('bMore').onclick = () => { initSound(); retake = null; enterCamera(); };
+$('bRot').onclick = () => { CFG.rot = (CFG.rot + 90) % 360; saveCfg(); $('bRot').textContent = `向き ${CFG.rot}°`; toast(CFG.rot ? `これから撮るページを右に${CFG.rot}°回転します` : 'これから撮るページは回転しません'); };
+$('bRotAll').onclick = async () => { for (const id of ses.order) { const p = pages.get(id); p.rot = (p.rot + 90) % 360; } drawGrid(); await DB.tx('readwrite', S => ses.order.forEach(id => S('pages').put(pages.get(id)))); };
+/* 設定 */
+const bind = (id, k, f) => { const e = $(id); e[e.type === 'checkbox' ? 'checked' : 'value'] = CFG[k]; e.addEventListener(e.type === 'range' ? 'input' : 'change', () => { CFG[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'maxLong' ? +e.value : e.value; saveCfg(); det.configure(CFG); f && f(); }); };
+const msv = () => $('msv').textContent = (CFG.stillMs / 1000).toFixed(1) + '秒'; msv();
+const reopen = async () => { if ($('cam').hidden) return; setRun('idle'); await waitShot(); status('off', 'カメラ準備中'); try { await openCamera(); setRun('idle'); } catch (e) { camError(e); } };
+bind('sDiff', 'diffLevel'); bind('sStill', 'stillLevel'); bind('sMs', 'stillMs', msv); bind('sHand', 'hand'); bind('sMode', 'mode'); bind('sLong', 'maxLong'); bind('sCap', 'cap', reopen); bind('sDev', 'dev', reopen);
+$('bSet').onclick = () => { $('live').textContent = '自動撮影中に、動きとページの差を表示します'; $('shSet').hidden = false; };
+/* 画面ロックやアプリ切り替えから戻ったら、カメラを開き直す */
+let wasRun = false;
+document.addEventListener('visibilitychange', async () => {
+  if ($('cam').hidden) return;
+  if (document.hidden) { wasRun = cam.run !== 'idle'; setRun('idle'); return; }
+  keepAwake(); if (ac && ac.state !== 'running') ac.resume().catch(() => { }); await waitShot(); if ($('cam').hidden || document.hidden) return; status('off', 'カメラ準備中'); try { await openCamera(); if (!cam.on) return; setRun('idle'); if (wasRun) start(); } catch (e) { camError(e); }
+});
+if (!window.isSecureContext || !navigator.mediaDevices) { $('warn').hidden = false; $('warn').textContent = 'カメラを使うには、HTTPSのページとして開く必要があります。'; }
+goHome();
+</script>
+</body>
+</html>
