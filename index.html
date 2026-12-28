@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<!-- 外部への通信をブラウザ側でも禁止する（画像は端末の外へ出ない） -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<!-- 外部への通信をブラウザ側でも禁止する（画像は端末の外へ出ない）。読み込むのは同じ場所の ocr.js だけ -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#101312">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -55,14 +55,14 @@ section{position:fixed;inset:0;display:flex;flex-direction:column}
 #bar{background:var(--ink);padding:10px 14px calc(var(--sab) + 12px)}
 #stt{display:flex;align-items:center;gap:10px;height:52px;line-height:1.4;font-weight:700;font-size:17px;color:var(--c)}
 #stt i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
-#pg{height:4px;background:var(--line);border-radius:2px;margin:2px 0 10px;overflow:hidden}#pg b{display:block;height:100%;width:0;background:var(--c)}
+#pg{height:8px;background:var(--line);border-radius:4px;margin:2px 0 10px;overflow:hidden}#pg b{display:block;height:100%;width:0;background:var(--c)}
 .row{display:flex;gap:10px;align-items:center}.row>*{flex:1;padding:0 8px}
 #bShot{flex:0 0 72px;width:72px;height:72px;min-height:72px;border-radius:50%;padding:0;background:#fff;border:5px solid #000;box-shadow:0 0 0 3px #fff}
 #bShot:active{background:#ccc}
 .tools{margin-top:10px}.tools button{min-height:44px;font-size:14px;padding:0 6px;background:none}
 /* 一覧 */
 header{display:flex;align-items:center;gap:8px;padding:calc(var(--sat) + 8px) 12px 8px;border-bottom:1px solid var(--line)}
-header h2{flex:1;margin:0;font-size:18px}header button{min-height:44px}
+header h2{flex:1;min-width:0;margin:0;font-size:18px;line-height:1.3}header h2 small{display:block;font-size:12px;color:var(--sub);font-weight:500;white-space:nowrap}header button{min-height:44px;padding:0 11px;font-size:15px}
 #grid{flex:1;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 12px;align-content:start;grid-auto-rows:max-content}
 .pg{border:0;background:none;padding:0;min-height:0;text-align:left;font-weight:500;border-radius:6px}
 .bx{position:relative;display:block;aspect-ratio:1/1.25;background:#262c2a;border-radius:6px;overflow:hidden}
@@ -83,6 +83,7 @@ footer{padding:10px 14px calc(var(--sab) + 12px);border-top:1px solid var(--line
 .sheet h3{margin:0;font-size:19px}.sheet p{margin:0;color:var(--sub);font-size:14px}
 label{display:block;font-weight:600;font-size:15px}label small{display:block;color:var(--sub);font-weight:400}
 input[type=text],input[type=number],select{width:100%;min-height:48px;border:1px solid var(--line);background:var(--ink);border-radius:10px;padding:0 12px;font-size:16px;margin-top:6px}
+textarea{width:100%;height:42vh;border:1px solid var(--line);background:var(--ink);color:var(--text);border-radius:10px;padding:12px;font:16px/1.7 inherit;font-family:inherit;resize:none}
 input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
 .ends{margin-top:-14px;display:flex;justify-content:space-between;color:var(--sub);font-size:13px}
 .chk{display:flex;gap:12px;align-items:center}.chk input{width:24px;height:24px;accent-color:var(--ok);flex:none}
@@ -104,6 +105,7 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
   <p id="warn" class="bad" hidden></p>
   <h2 id="hList" hidden>保存中のスキャン</h2>
   <div id="list"></div>
+  <p style="font-size:13px">バージョン 2（文字認識つき）</p>
 </section>
 
 <section id="cam" hidden>
@@ -118,12 +120,12 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
     <div id="stt" role="status"><i></i><span id="msg"></span></div>
     <div id="pg"><b></b></div>
     <div class="row"><button id="bRun" class="pri">自動で開始</button><button id="bShot" aria-label="手動で撮影"></button><button id="bDone">完了</button></div>
-    <div class="row tools"><button id="bRot">向き 0°</button><button id="bSet">検知の調整</button><button id="bExit">ホームへ</button></div>
+    <div class="row tools"><button id="bRot">向き 0°</button><button id="bSet">設定</button><button id="bExit">ホームへ</button></div>
   </div>
 </section>
 
 <section id="review" hidden>
-  <header><h2 id="rTitle"></h2><button id="bRotAll">全部を回転</button><button id="bHome">ホーム</button></header>
+  <header><h2><span id="rTitle"></span><small id="rOcr" class="num"></small></h2><button id="bSet2">設定</button><button id="bRotAll">全部を回転</button><button id="bHome">ホーム</button></header>
   <div id="grid"></div>
   <footer><button id="bMore">続けて撮影</button><button id="bPdf" class="pri">PDFにする</button></footer>
 </section>
@@ -135,18 +137,20 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
     <p id="dInfo"></p>
     <button id="dL">左に回転</button><button id="dR">右に回転</button><button id="dUse">元画像にする</button>
     <button id="dUp">順番を前へ</button><button id="dDn">順番を後ろへ</button><button id="dMv">番号で移動</button>
-    <button id="dRe">撮り直し</button><button id="dDel" class="bad" style="grid-column:span 2">このページを削除</button>
+    <button id="dRe">撮り直し</button><button id="dTxt">文字を見る</button><button id="dDel" class="bad">削除</button>
   </div>
 </section>
 
 <div class="sheet" id="shSet" hidden><div>
-  <h3>検知の調整</h3>
+  <h3>設定</h3>
   <p class="num" id="live">動き — ／ 直前のページとの差 —</p>
   <label>ページの違いの感度<small>めくったのに撮れないときは右へ。同じページが重複するときは左へ。</small><input type="range" id="sDiff" min="1" max="5"></label><div class="ends"><span>重複を防ぐ</span><span>抜けを防ぐ</span></div>
   <label>静止の厳しさ<small>静止しているのに撮れないときは左へ。ぶれるときは右へ。</small><input type="range" id="sStill" min="1" max="5"></label><div class="ends"><span>すぐ撮る</span><span>しっかり待つ</span></div>
   <label>静止してから撮るまで <span id="msv" class="num"></span><input type="range" id="sMs" min="300" max="2000" step="100"></label>
-  <label class="chk"><input type="checkbox" id="sHand"><span>手が写っている間は撮らない<small>紙面が画面いっぱいで誤検知するときは切る</small></span></label>
-  <label>仕上げ<select id="sMode"><option value="color">カラー（影を除いて文字をくっきり）</option><option value="gray">白黒</option><option value="none">補正しない（元画像のまま）</option></select></label>
+  <label class="chk"><input type="checkbox" id="sHand"><span>手がページに重なっている間は撮らない<small>本を指で押さえたまま撮りたいときは切る（指も写ります）</small></span></label>
+  <label class="chk"><input type="checkbox" id="sOcr"><span>文字を認識する（OCR）<small>検索やコピーができるPDFになります。撮影後にiPhoneの中で処理します</small></span></label>
+  <label>文字の向き<select id="sDir"><option value="auto">自動で判別</option><option value="h">横書き</option><option value="v">縦書き</option></select></label>
+  <label>仕上げ<small>これから撮るページに使います</small><select id="sMode"><option value="color">カラー（影を除いて文字をくっきり）</option><option value="gray">白黒</option><option value="none">補正しない（元画像のまま）</option></select></label>
   <label>PDFの細かさ<select id="sLong"><option value="3508">標準（A4で300dpiまで）</option><option value="9999">最大（撮影した解像度のまま）</option></select></label>
   <label>撮影方式<select id="sCap"><option value="auto">自動（解像度の高い方）</option><option value="frame">映像から切り出す（速い）</option><option value="photo">静止画として撮る</option></select></label>
   <label id="lDev" hidden>カメラ<select id="sDev"></select></label>
@@ -156,12 +160,19 @@ input[type=range]{width:100%;height:36px;accent-color:var(--ok);margin:4px 0 0}
 <div class="sheet" id="shPdf" hidden><div>
   <h3 id="pTitle">PDFを作成しています</h3>
   <p id="pInfo" class="num"></p>
+  <button id="pSkip" hidden>文字認識を待たずに作る</button>
   <div id="pBody" hidden>
     <label>ファイル名<input type="text" id="pName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-    <button class="pri" id="pShare">保存する</button>
+    <button class="pri" id="pShare">PDFを保存する</button>
+    <button id="pText">文字だけを保存する（.txt）</button>
     <p>開いた画面で「“ファイル”に保存」を選ぶと、iPhoneの「ファイル」に入ります。</p>
   </div>
   <button data-close>閉じる</button>
+</div></div>
+
+<div class="sheet" id="shTxt" hidden><div>
+  <h3 id="tT"></h3><p id="tI"></p><textarea id="tB" readonly aria-label="認識した文字"></textarea>
+  <div class="row"><button data-close>閉じる</button><button id="tC" class="pri">すべてコピー</button></div>
 </div></div>
 
 <div class="sheet" id="shAsk" hidden><div>
@@ -206,10 +217,26 @@ function medianOffset(a, b) {
   for (let i = 0; i < 511; i++) { s += hist[i]; if (s >= half) return i - 255; }
   return 0;
 }
-function changedFraction(a, b, T) {
-  const off = medianOffset(a, b); let n = 0;
-  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i] - off; if (d > T || d < -T) n++; }
-  return n / a.length;
+/* a が b から変わった画素の割合。
+   明るさの変化（自動露出）は倍率と加算で打ち消し、半画素ほどの揺れは輪郭の許容幅で無視する。
+   mask があれば、その範囲（ページ）だけを見る */
+function changedFraction(a, b, T, W, mask) {
+  const n = a.length; let k = 1, off = medianOffset(a, b);
+  for (let it = 0; it < 2; it++) {
+    let c = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i += 2) { const r = a[i] - k * b[i] - off; if ((mask && !mask[i]) || r > 45 || r < -45) continue; c++; sx += b[i]; sy += a[i]; sxx += b[i] * b[i]; sxy += b[i] * a[i]; }
+    const v = c * sxx - sx * sx; if (c < 200 || v < c * c * 60) break;
+    k = Math.max(.7, Math.min(1.4, (c * sxy - sx * sy) / v)); off = (sy - k * sx) / c;
+  }
+  let hit = 0;
+  for (let i = 0; i < n; i++) {
+    if (mask && !mask[i]) continue; const d = a[i] - k * b[i] - off; if (d <= T && d >= -T) continue;
+    if (!W) { hit++; continue; }
+    const x = i % W; let lo = b[i], hi = lo;
+    for (const j of [x ? i - 1 : i, x < W - 1 ? i + 1 : i, i >= W ? i - W : i, i < n - W ? i + W : i]) { if (b[j] < lo) lo = b[j]; if (b[j] > hi) hi = b[j]; }
+    if (a[i] > k * (b[i] + (hi - b[i]) * .5) + off + T || a[i] < k * (b[i] - (b[i] - lo) * .5) + off - T) hit++;
+  }
+  return hit / n;
 }
 
 /* ---------- 同じページかどうかの比較 ----------
@@ -280,34 +307,42 @@ function skinMap(rgba, w, h) {
   }
   return out;
 }
-function handCheck(m, skin, clean, W, H) {
+function handCheck(m, skin, clean, W, H, inner) {
   const T = 8, tw = Math.floor(W / T), th = Math.floor(H / T), off = medianOffset(m, clean.m);
-  const chg = new Float32Array(tw * th), sk = new Float32Array(tw * th);
+  const chg = new Float32Array(tw * th), sk = new Float32Array(tw * th), inp = new Float32Array(tw * th);
   for (let y = 0; y < th * T; y++) for (let x = 0; x < tw * T; x++) {
     const i = y * W + x, t = Math.floor(y / T) * tw + Math.floor(x / T), d = Math.abs(m[i] - clean.m[i] - off) > 14;
-    if (d) chg[t]++; if (skin[i] && (d || !clean.skin[i])) sk[t]++;
+    if (d) chg[t]++; if (skin[i] && (d || !clean.skin[i])) { sk[t]++; if (inner && inner[i]) inp[t]++; }
   }
   const A = T * T, ring = []; let ringSkin = 0, some = 0;
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (x === 0 || y === 0 || x === tw - 1 || y === th - 1) {
     const t = y * tw + x; if (chg[t] / A > .1) some++;
     if (chg[t] / A > .3 || sk[t] / A > .3) { ring.push([x, y]); if (sk[t] / A > .3) ringSkin++; }
   }
-  let near = 0;
-  if (ring.length) for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) if (sk[y * tw + x] / A > .3 && ring.some(r => Math.abs(r[0] - x) <= 4 && Math.abs(r[1] - y) <= 4)) near++;
+  /* 端とつながっている肌色をたどり、ページの内側に届いているかを見る */
+  const hit = new Uint8Array(tw * th), st = []; let near = 0, on = 0;
+  for (const [x, y] of ring) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < tw && Y < th && !hit[Y * tw + X] && sk[Y * tw + X] / A > .3) { hit[Y * tw + X] = 1; near++; st.push(Y * tw + X); } }
+  while (st.length) { const t = st.pop(), x = t % tw, y = (t - x) / tw; on += inp[t]; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy, u = Y * tw + X; if (X >= 0 && Y >= 0 && X < tw && Y < th && !hit[u] && sk[u] / A > .08) { hit[u] = 1; st.push(u); } } }
   /* 端の半分近くが変わったら、腕ではなく「紙面が画面いっぱい」とみなす */
-  const tight = some > (2 * (tw + th) - 4) * .4;
-  return { hand: (ringSkin >= 1 && near >= 2) || near >= 4, ring: ring.length >= 2, tight };
+  const tight = some > (2 * (tw + th) - 4) * .4, seen = (ringSkin >= 1 && near >= 2) || near >= 4;
+  return { hand: seen && (!inner || on >= 8), outside: seen && !!inner && on < 8, ring: ring.length >= 2, tight };
 }
 
 /* ---------- めくり判定 ---------- */
 const DIFF_TH = [0, .4, .22, .13, .08, .04];                       // ページ差の感度 1(鈍)〜5(敏)
 const STILL_T = [0, 26, 20, 15, 12, 9], STILL_F = [0, .02, .012, .007, .004, .0025]; // 静止判定の厳しさ 1(甘)〜5(厳)
+/* 四角形の内側だけ1になるマスク。grow>1で外側へ広げる */
+function quadMask(q, W, H, grow) {
+  const c = [0, 1].map(k => q.reduce((s, p) => s + p[k] / 4, 0)), r = q.map(p => [0, 1].map(k => c[k] + (p[k] - c[k]) * grow)), o = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let ok = 1; for (let i = 0; i < 4 && ok; i++) { const a = r[i], b = r[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) ok = 0; } o[y * W + x] = ok; }
+  return o;
+}
 class TurnDetector {
-  constructor(o) { this.cfg = Object.assign({ diffLevel: 3, stillLevel: 3, stillMs: 600, hand: true }, o); this.reset(null); }
+  constructor(o) { this.cfg = Object.assign({ diffLevel: 3, stillLevel: 3, stillMs: 500, hand: true }, o); this.reset(null); }
   configure(o) { Object.assign(this.cfg, o); this.judged = null; }
   reset(lastSig) {
-    this.prev = this.anchor = this.cur = this.clean = this.judged = null;
-    this.anchorT = 0; this.acc = 0; this.moved = true; this.last = lastSig || null; this.diff = 0; this.first = true;
+    this.prev = this.anchor = this.cur = this.clean = this.judged = this.quad = this.mask = this.inner = null;
+    this.anchorT = this.calmT = this.acc = this.peak = this.requad = this.diff = 0; this.soft = false; this.moved = true; this.last = lastSig || null; this.first = true;
   }
   /* rgba: 長辺640pxの画像。比較は640px、手の検出は320px、動きの検出は160pxで行う */
   push(full, fw, fh, t) {
@@ -316,36 +351,50 @@ class TurnDetector {
     const out = { state: 'moving', capture: false, motion: 1, diff: this.diff, progress: 0 };
     if (!this.prev || this.prev.length !== m.length) {
       if (this.last && this.last.length !== g.length) this.last = null;
-      if (this.clean && this.clean.m.length !== m.length) this.clean = null;
-      this.prev = this.anchor = m; this.anchorT = t; this.cur = { g, m, rgba, w, h }; return out;
+      if (this.clean && this.clean.m.length !== m.length) this.clean = this.quad = this.mask = this.inner = null;
+      this.prev = this.anchor = m; this.anchorT = this.calmT = t; this.cur = { g, m, rgba, w, h }; return out;
     }
-    const mot = changedFraction(m, this.prev, T), drift = changedFraction(m, this.anchor, T + 2);
+    /* ページの枠がわかっていれば、その中の動きだけを見る（ページの外の手や影は待たない） */
+    const mot = changedFraction(m, this.prev, T, W, this.mask), drift = changedFraction(m, this.anchor, T + 2, W, this.mask), still = mot <= F && drift <= 2 * F;
     this.prev = m; this.cur = { g, m, rgba, w, h }; out.motion = mot;
-    if (mot > F || drift > 2 * F) {
-      this.acc += Math.max(mot, drift); if (this.acc > .04) this.moved = true;
-      this.anchor = m; this.anchorT = t; this.judged = null; return out;
+    if (mot > 6 * F) this.calmT = t;                                 // 「ほぼ静止」が続いている時間
+    if (!still) {
+      this.acc += Math.max(mot, drift); this.peak = Math.max(this.peak, mot); if (this.acc > .04 && (!this.soft || this.peak > .05)) this.moved = true;
+      this.anchor = m; this.anchorT = t; if (this.judged && this.moved) { this.judged = null; this.calmT = t; }
+      if (this.judged) { out.state = this.judged; return out; }
+      if (t - this.calmT < 300) return out;
     }
     let need = this.first ? Math.max(1000, this.cfg.stillMs) : this.cfg.stillMs;
     if (this.judged) { out.state = this.judged; out.progress = 1; return out; }
     if (this.cfg.hand && this.clean) {
-      const r = handCheck(m, skinMap(rgba, w, h), this.clean, W, H);
-      if (r.hand && !r.tight) { out.state = 'hand'; return out; }
+      const r = handCheck(m, skinMap(rgba, w, h), this.clean, W, H, this.inner);
+      if (r.hand && !r.tight) { this.anchorT = this.calmT = t; out.state = 'hand'; return out; }   // 手が離れてから数え直す
       if (r.hand) { need += 1800; out.maybeHand = true; }          // 手か写真か区別できない → 長めに待って撮り、確認用の印を付ける
-      else if (r.ring) need += r.tight ? 400 : 1200;                                    // 端の変化だけなら（袖・本のずれ）少し長く待つ
+      else if (r.ring && !r.outside) need += r.tight ? 400 : this.inner ? 700 : 1200;   // 端の変化だけなら（袖・本のずれ）少し長く待つ
     }
-    const el = t - this.anchorT; out.progress = Math.min(1, el / need); out.state = 'still';
-    if (el < need) return out;
+    /* 完全な静止を need だけ待つ。紙が揺れて静止しないときは、ほぼ静止が続けば撮る */
+    const e1 = t - this.anchorT, e2 = t - this.calmT, need2 = need + 700; out.progress = Math.min(1, Math.max(e1 / need, e2 / need2)); out.state = 'still';
+    const slow = e1 < need && e2 >= need2 && mot <= 3 * F; if (e1 < need && !slow) return out;
     if (this.last && !this.moved) { this.judged = out.state = 'same'; return out; }
-    this.diff = out.diff = this.last ? comparePages(this.last, g, fw, fh) : 1;
+    /* ページの位置が変わっていたら、新しい枠の中が静止するまで待ち直す */
+    const d = detectPage(rgba, w, h), q = d && d.quad;
+    if (this.quad && this.requad < 2 && (!q || q.some((p, i) => Math.hypot(p[0] - this.quad[i][0], p[1] - this.quad[i][1]) > Math.max(w, h) * .05))) { this.requad++; this._setQuad(q, W, H); if (!slow) { this.anchor = m; this.anchorT = t; return out; } }
+    this.diff = out.diff = this.last ? comparePages(this.last, g, fw, fh) : 1; this.nextQuad = q; this.soft = slow;
     if (this.diff < DIFF_TH[this.cfg.diffLevel]) { this.judged = out.state = 'same'; this._setClean(); }
     else { this.judged = out.state = 'shot'; out.capture = true; }
     return out;
   }
-  _setClean() { const c = this.cur; this.clean = { m: c.m, skin: skinMap(c.rgba, c.w, c.h) }; }
+  _setQuad(q, W, H) { this.quad = q || null; this.mask = q ? quadMask(q.map(p => [p[0] / 2, p[1] / 2]), W, H, 1.03) : null; this.inner = q ? quadMask(q.map(p => [p[0] / 2, p[1] / 2]), W, H, .97) : null; }
+  _setClean() { const c = this.cur; this.clean = { m: c.m, skin: skinMap(c.rgba, c.w, c.h) }; this.requad = 0; }
+  /* 撮影の瞬間に確保した画像が、判定した画像と同じ場面か */
+  sameMoment(m) { return changedFraction(m, this.cur.m, 16, this.cur.w >> 1, this.mask) < .025; }
   /* 撮影が成立したら呼ぶ。このページを「直前のページ」として覚える */
-  commit() { this.last = this.cur.g; this._setClean(); this.moved = false; this.acc = 0; this.judged = 'shot'; this.first = false; }
+  commit() {
+    const c = this.cur; if (this.nextQuad === undefined) { const d = detectPage(c.rgba, c.w, c.h); this.nextQuad = d && d.quad; }
+    this.last = c.g; this._setClean(); this._setQuad(this.nextQuad, c.w >> 1, c.h >> 1); this.nextQuad = undefined; this.moved = false; this.acc = this.peak = 0; this.judged = 'shot'; this.first = false;
+  }
   /* 撮影に失敗したら呼ぶ。もう一度静止を待つ */
-  retry(t) { this.judged = null; this.moved = true; this.anchor = this.prev; this.anchorT = t; }
+  retry(t) { this.judged = null; this.moved = true; this.anchor = this.prev; this.anchorT = this.calmT = t; }
 }
 
 /* ---------- ページの輪郭検出 ---------- */
@@ -530,25 +579,47 @@ function sharpness(d, w, h) {
 }
 
 /* ---------- PDF ---------- */
-/* pages: [{jpeg:ArrayBuffer, w, h, rot}] → Blobに渡せる部品の配列。画像はJPEGのまま埋め込む */
+/* pages: [{jpeg:ArrayBuffer, w, h, rot, lines}] → Blobに渡せる部品の配列。画像はJPEGのまま埋め込む。
+   lines があれば、検索・コピー用の見えない文字を画像の上に重ねる（字形のないフォントはTesseractのpdf.ttf、Apache License 2.0） */
+const NOFONT = 'AAEAAAAKAIAAAwAgT1MvMlbeyJQAAAEoAAAAYGNtYXAACgA0AAABkAAAAB5nbHlmFSJBJAAAAbgAAAAYaGVhZAt48WUAAACsAAAANmhoZWEMAgQCAAAA5AAAACRobXR4BAAAAAAAAYgAAAAIbG9jYQAMAAAAAAGwAAAABm1heHAABAAFAAABCAAAACBuYW1l8usW2gAAAdAAAABLcG9zdAABAAEAAAIcAAAAIAABAAAAAQAAsJRxEF8PPPUEBwgAAAAAAM+a/G4AAAAA1MOn8gAAAAAEAAgAAAAAEAACAAAAAAAAAAEAAAgA//8AAAQAAAAAAAQAAAEAAAAAAAAAAAAAAAAAAAACAAEAAAACAAQAAQAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAwAAAZAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAR09PRwBAAAAAAAAB//8AAAABAAGAAAAAAAAAAAAAAAAAAAABAAAAAAAABAAAAAAAAAIAAQAAAAAAFAADAAAAAAAUAAYACgAAAAAAAAAAAAAAAAAMAAAAAQAAAAAEAAgAAAMAADEhESEEAPwACAAAAAADACoAAAADAAAABQAWAAAAAQAAAAAABQALABYAAwABBAkABQAWAAAAVgBlAHIAcwBpAG8AbgAgADEALgAwVmVyc2lvbiAxLjAAAAEAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAA=', NOGID = 'eNrtwgEJAAAAAqD6fzpoh2gaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgBsA/wAQ';
+const bin = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+function textLayer(lines, W, H) {
+  const f = v => v.toFixed(2); let o = '\nBT 3 Tr';
+  for (const [t, x0, y0, x1, y1, v] of lines) {
+    let hx = ''; for (let i = 0; i < t.length; i++) hx += t.charCodeAt(i).toString(16).padStart(4, '0');
+    const wide = v ? (x1 - x0) * W : (y1 - y0) * H, long = v ? (y1 - y0) * H : (x1 - x0) * W, size = Math.max(1, wide * .9), tz = 100 * long / (t.length * .5 * size); if (!(long > 0)) continue;
+    o += '\n/F ' + f(size) + ' Tf ' + f(tz) + ' Tz ' + (v ? '0 -1 1 0 ' + f(x0 * W + wide * .12) + ' ' + f(H - y0 * H) : '1 0 0 1 ' + f(x0 * W) + ' ' + f(H - y1 * H + wide * .12)) + ' Tm <' + hx + '> Tj';
+  }
+  return o + '\nET';
+}
 function buildPDF(pages, title) {
   const parts = [], off = []; let len = 0; const enc = new TextEncoder();
   const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.byteLength; };
   const obj = (n, f) => { off[n] = len; put(n + ' 0 obj\n'); f(); put('\nendobj\n'); };
   const hex = s => { let o = 'FEFF'; for (let i = 0; i < s.length; i++) o += s.charCodeAt(i).toString(16).padStart(4, '0'); return '<' + o.toUpperCase() + '>'; };
   put(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  const font = pages.some(p => p.lines && p.lines.length), base = font ? 10 : 4;
   obj(1, () => put('<</Type/Catalog/Pages 2 0 R>>'));
-  obj(2, () => put('<</Type/Pages/Count ' + pages.length + '/Kids[' + pages.map((_, i) => (4 + i * 3) + ' 0 R').join(' ') + ']>>'));
+  obj(2, () => put('<</Type/Pages/Count ' + pages.length + '/Kids[' + pages.map((_, i) => (base + i * 3) + ' 0 R').join(' ') + ']>>'));
   obj(3, () => put('<<' + (title ? '/Title ' + hex(title) : '') + '/Producer(Mekuri Scan)>>'));
+  if (font) {
+    const st = (n, d, b) => obj(n, () => { put('<<' + d + '/Length ' + (typeof b === 'string' ? b.length : b.byteLength) + '>>\nstream\n'); put(b); put('\nendstream'); }), ttf = bin(NOFONT);
+    obj(4, () => put('<</Type/Font/Subtype/Type0/BaseFont/GlyphLessFont/Encoding/Identity-H/DescendantFonts[5 0 R]/ToUnicode 7 0 R>>'));
+    obj(5, () => put('<</Type/Font/Subtype/CIDFontType2/BaseFont/GlyphLessFont/CIDToGIDMap 6 0 R/CIDSystemInfo<</Ordering(Identity)/Registry(Adobe)/Supplement 0>>/FontDescriptor 8 0 R/DW 500>>'));
+    st(6, '/Filter/FlateDecode', bin(NOGID));
+    st(7, '', '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identify-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0000> <FFFF> <0000>\nendbfrange\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n');
+    obj(8, () => put('<</Type/FontDescriptor/FontName/GlyphLessFont/Ascent 1000/CapHeight 1000/Descent -1/Flags 5/FontBBox[0 0 500 1000]/ItalicAngle 0/StemV 80/FontFile2 9 0 R>>'));
+    st(9, '/Length1 ' + ttf.length, ttf);
+  }
   pages.forEach((p, i) => {
-    const n = 4 + i * 3, r = ((p.rot || 0) % 360 + 360) % 360, k = 841.89 / Math.max(p.w, p.h), W = p.w * k, H = p.h * k, sw = r % 180 !== 0, f = v => v.toFixed(2);   // 長辺をA4(297mm)に合わせる
+    const n = base + i * 3, r = ((p.rot || 0) % 360 + 360) % 360, k = 841.89 / Math.max(p.w, p.h), W = p.w * k, H = p.h * k, sw = r % 180 !== 0, f = v => v.toFixed(2);   // 長辺をA4(297mm)に合わせる
     const cm = r === 0 ? [W, 0, 0, H, 0, 0] : r === 90 ? [0, -W, H, 0, 0, W] : r === 180 ? [-W, 0, 0, -H, W, H] : [0, W, -H, 0, H, 0];
-    const cs = 'q ' + cm.map(f).join(' ') + ' cm /I Do Q';
-    obj(n, () => put('<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + f(sw ? H : W) + ' ' + f(sw ? W : H) + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>>>/Contents ' + (n + 1) + ' 0 R>>'));
+    const cs = 'q ' + cm.map(f).join(' ') + ' cm /I Do Q' + (p.lines && p.lines.length ? textLayer(p.lines, sw ? H : W, sw ? W : H) : '');
+    obj(n, () => put('<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + f(sw ? H : W) + ' ' + f(sw ? W : H) + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>' + (font ? '/Font<</F 4 0 R>>' : '') + '>>/Contents ' + (n + 1) + ' 0 R>>'));
     obj(n + 1, () => put('<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream'));
     obj(n + 2, () => { put('<</Type/XObject/Subtype/Image/Width ' + p.w + '/Height ' + p.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + p.jpeg.byteLength + '>>\nstream\n'); put(p.jpeg); put('\nendstream'); });
   });
-  const x = len, total = 4 + pages.length * 3; let t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+  const x = len, total = base + pages.length * 3; let t = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
   for (let i = 1; i < total; i++) t += String(off[i]).padStart(10, '0') + ' 00000 n \n';
   put(t + 'trailer\n<</Size ' + total + '/Root 1 0 R/Info 3 0 R>>\nstartxref\n' + x + '\n%%EOF\n');
   return parts;
@@ -590,7 +661,7 @@ function ask(title, text, ok, num) { return new Promise(res => { $('aT').textCon
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.sheet').hidden = true);
 
 /* ---------- 設定 ---------- */
-const CFG = { diffLevel: 3, stillLevel: 3, stillMs: 600, hand: true, mode: 'color', maxLong: 3508, cap: 'auto', dev: '', rot: 0 };
+const CFG = { diffLevel: 3, stillLevel: 3, stillMs: 500, hand: true, ocr: true, ocrDir: 'auto', mode: 'color', maxLong: 3508, cap: 'auto', dev: '', rot: 0 };
 try { Object.assign(CFG, JSON.parse(localStorage.getItem('mekuri-cfg') || '{}')); } catch (e) { }
 const saveCfg = () => { try { localStorage.setItem('mekuri-cfg', JSON.stringify(CFG)); } catch (e) { } };
 
@@ -651,11 +722,37 @@ async function pump() {
 }
 const settled = () => working || queue.length ? new Promise(r => waiters.push(r)) : Promise.resolve();
 
+/* ---------- 文字認識（撮影が終わってから1枚ずつ） ---------- */
+const OCR = { ready: null, w: null, busy: false, fail: 0, err: '' };
+const ocrKey = p => [p.ver, p.use, p.rot, CFG.ocrDir].join('|'), ocrDone = p => !!p.ocr && p.ocr.key === ocrKey(p);
+const ocrLeft = () => ses ? ses.order.filter(i => !ocrDone(pages.get(i))).length : 0, ocrOn = () => CFG.ocr && !OCR.err;
+function ocrCall(msg, ms, tr) { return new Promise((ok, ng) => { const w = OCR.w, to = setTimeout(() => ng(new Error('timeout')), ms); w.onmessage = e => { clearTimeout(to); e.data.x ? ng(new Error(e.data.x)) : ok(e.data.r); }; w.onerror = e => { clearTimeout(to); ng(new Error(e.message || 'worker')); }; w.postMessage(msg, tr || []); }); }
+function ocrStop() { if (OCR.w) OCR.w.terminate(); OCR.w = OCR.ready = null; }
+function ocrStart() {
+  return OCR.ready || (OCR.ready = (async () => {
+    if (!self.MEKURI_OCR) await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = 'ocr.js?v=1'; s.onload = () => { s.remove(); self.MEKURI_OCR ? ok() : ng(new Error('missing')); }; s.onerror = () => { s.remove(); ng(new Error('missing')); }; document.head.append(s); });
+    const A = self.MEKURI_OCR, u = URL.createObjectURL(new Blob([A.js], { type: 'text/javascript' })); OCR.w = new Worker(u); await ocrCall({ assets: { wasm: A.wasm, jpn: A.jpn, vert: A.vert } }, 60000);
+  })());
+}
+async function ocrPump() {
+  if (OCR.busy || !ocrOn()) return drawOcr(); OCR.busy = true;
+  try {
+    while (ses && ocrOn() && $('cam').hidden) {
+      await settled(); const id = ses && ses.order.find(i => !ocrDone(pages.get(i))); if (!id) break; drawOcr();
+      const p = pages.get(id), key = ocrKey(p); let r;
+      try { await ocrStart(); const buf = await DB.get('blobs', id + ':' + p.use); r = await ocrCall({ buf, rot: p.rot, dir: CFG.ocrDir }, 120000); OCR.fail = 0; }
+      catch (e) { ocrStop(); if (e.message === 'missing') { OCR.err = 'ocr.js が見つかりません。index.html と同じ場所に置いてください'; toast(OCR.err); break; } if (++OCR.fail < 2) continue; if (OCR.fail > 3) { OCR.err = '文字認識が止まりました。PDFは画像だけで作れます'; toast(OCR.err); break; } r = { conf: 0, n: 0, lines: [], text: '' }; }
+      if (pages.get(id) === p && ocrKey(p) === key) { p.ocr = { key, conf: r.conf, n: r.n, dir: r.dir, lines: r.lines, text: r.text }; await savePage(p).catch(() => { }); if (!$('review').hidden && notes(p).length) drawGrid(); if (!$('shTxt').hidden && cur === id) drawText(); }
+    }
+  } finally { OCR.busy = false; drawOcr(); }
+}
+function drawOcr() { const n = ses ? ses.order.length : 0, k = ocrLeft(); $('rOcr').textContent = !CFG.ocr || !n ? '' : OCR.err ? '文字認識なし' : k ? `文字認識 ${n - k}/${n}` : '文字認識 完了'; }
+
 /* ---------- 音 ---------- */
 let ac = null;
 function initSound() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { } try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch (e) { } }
 function tone(f, at, d, v = .5) { if (!ac) return; if (ac.state !== 'running') ac.resume(); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); }
-const SND = { shot() { tone(1568, 0, .12); tone(2093, .09, .2); }, hand() { tone(330, 0, .25); }, err() { tone(220, 0, .2); tone(196, .25, .35); }, tick() { tone(660, 0, .08, .3); } };
+const SND = { hold() { tone(880, 0, .06, .22); }, shot() { tone(1568, 0, .12); tone(2093, .09, .2); }, hand() { tone(330, 0, .25); }, err() { tone(220, 0, .2); tone(196, .25, .35); }, tick() { tone(660, 0, .08, .3); } };
 
 /* ---------- 画面の自動ロック防止 ---------- */
 let lock = null;
@@ -735,13 +832,15 @@ function loop(gen) {
   }
   cam.timer = setTimeout(() => loop(gen), Math.max(20, 100 - (performance.now() - t)));
 }
-let handAt = 0;
+let handAt = 0, holdAt = 0, prevSt = '';
 function onDetect(o, t) {
+  if (o.state === 'still' && prevSt !== 'still' && t - holdAt > 1500) { holdAt = t; SND.hold(); }   // 静止を認識した合図
+  prevSt = o.state;
   if (o.state !== 'hand') handAt = 0;
   if (o.state === 'moving') status('move', '動いています');
-  else if (o.state === 'still') status('wait', '静止を確認中', o.progress);
+  else if (o.state === 'still') status('wait', 'そのまま。撮影します', o.progress);
   else if (o.state === 'same') status('ok', '撮影済みのページです。めくってください');
-  else if (o.state === 'hand') { if (!handAt) handAt = t; status('stop', '手が写っています。離すと撮影します'); if (handAt > 0 && t - handAt > 2500) { SND.hand(); handAt = t + 6000; } }
+  else if (o.state === 'hand') { if (!handAt) handAt = t; status('stop', '手がページに重なっています。ずらすと撮影します'); if (handAt > 0 && t - handAt > 2500) { SND.hand(); handAt = t + 6000; } }
   else if (o.capture) shoot(false, o.maybeHand); else if (!cam.busy) status('ok', '撮影しました。めくってください');
 }
 function drawQuad(s) {
@@ -759,7 +858,7 @@ async function shoot(manual, maybeHand) {
     const v = cam.video, k = Math.min(1, Math.sqrt(MAXPX / area())); grabCv.width = Math.round(v.videoWidth * k); grabCv.height = Math.round(v.videoHeight * k); grabCv.getContext('2d').drawImage(v, 0, 0, grabCv.width, grabCv.height);
     const s = snapSmall(grabCv, grabCv.width, grabCv.height), now = performance.now();
     if (manual) det.push(s.data, s.w, s.h, now);
-    else { const m = C.halfGray(C.halfGray(C.toGray(s.data, s.w * s.h), s.w, s.h), s.w >> 1, s.h >> 1); if (C.changedFraction(m, det.cur.m, 16) > .02) { det.retry(now); return; } }   // 確保した瞬間に動いていたら撮り直す
+    else { const m = C.halfGray(C.halfGray(C.toGray(s.data, s.w * s.h), s.w, s.h), s.w >> 1, s.h >> 1); if (!det.sameMoment(m)) { det.retry(now); return; } }   // 確保した瞬間に動いていたら撮り直す
     det.commit(); const sig = det.last.slice(); let blob = null;
     if (cam.how === 'photo') try {
       const im = await decode(await withTimeout(cam.ic.takePhoto(cam.opt), 6000)), side = (im.naturalWidth > im.naturalHeight) !== (grabCv.width > grabCv.height);
@@ -782,7 +881,7 @@ async function storeShot(raw, sig, hand) {
 
 /* ---------- 確認一覧 ---------- */
 const urls = new Map(); function urlOf(key, buf) { const o = urls.get(key); if (o && o.buf === buf) return o.u; if (o) URL.revokeObjectURL(o.u); const u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); urls.set(key, { buf, u }); return u; }
-function notes(p) { const a = []; if (p.status === 'wait') a.push('補正中'); else { if (p.reason === 'edge') a.push('枠を検出できず'); if (p.reason === 'error') a.push('補正できず'); if (p.sharp != null && p.sharp < .32) a.push('ピンぼけ?'); } if (p.hand) a.push('手の確認'); return a; }
+function notes(p) { const a = []; if (p.status === 'wait') a.push('補正中'); else { if (p.reason === 'edge') a.push('枠を検出できず'); if (p.reason === 'error') a.push('補正できず'); if (p.sharp != null && p.sharp < .32) a.push('ピンぼけ?'); } if (p.hand) a.push('手の確認'); if (CFG.ocr && ocrDone(p) && p.ocr.n > 20 && p.ocr.conf < 50) a.push('文字の向きを確認'); return a; }
 function drawGrid() {
   const g = $('grid'), top = g.scrollTop; $('rTitle').textContent = `${ses.order.length}枚`; $('bPdf').disabled = $('bRotAll').disabled = !ses.order.length;
   g.replaceChildren(...ses.order.map((id, i) => {
@@ -791,11 +890,11 @@ function drawGrid() {
     n.className = 'n num'; n.textContent = i + 1; b.append(x, n); for (const t of notes(p)) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = t; b.append(s); } b.onclick = () => openDetail(id); return b;
   })); g.scrollTop = top;
 }
-function openReview() { show('review'); drawGrid(); }
+function openReview() { show('review'); drawGrid(); ocrPump(); }
 
 /* ---------- 1枚の確認 ---------- */
 let cur = null, dUrl = null;
-function openDetail(id) { cur = id; show('detail'); $('view').classList.remove('zoom'); drawDetail(); }
+function openDetail(id) { cur = id; show('detail'); ocrPump(); $('view').classList.remove('zoom'); drawDetail(); }
 async function drawDetail() {
   const id = cur, p = pages.get(id), i = ses.order.indexOf(id), n = ses.order.length; $('dTitle').textContent = `${i + 1} / ${n}`; $('dPrev').disabled = $('dUp').disabled = i === 0; $('dNext').disabled = $('dDn').disabled = i === n - 1;
   $('dUse').disabled = p.status !== 'ok'; $('dUse').textContent = p.use === 'proc' ? '元画像にする' : '補正版にする';
@@ -805,13 +904,16 @@ async function drawDetail() {
 function layoutDetail() { const im = $('dImg'), v = $('view'), p = pages.get(cur); if (!p || !im.naturalWidth) return; const z = v.classList.contains('zoom'), side = p.rot % 180, w = im.naturalWidth, h = im.naturalHeight, k = z ? Math.max(.6, v.clientWidth * 2.4 / (side ? h : w)) : Math.min(v.clientWidth / (side ? h : w), v.clientHeight / (side ? w : h)), W = w * k, H = h * k, bw = side ? H : W, bh = side ? W : H; im.style.width = W + 'px'; im.style.height = H + 'px'; im.style.left = Math.max(v.clientWidth, bw) / 2 + 'px'; im.style.top = Math.max(v.clientHeight, bh) / 2 + 'px'; im.style.transform = `translate(-50%,-50%) rotate(${p.rot}deg)`; }
 $('view').onclick = e => { const v = $('view'), fx = e.clientX / innerWidth; v.classList.toggle('zoom'); layoutDetail(); v.scrollLeft = (v.scrollWidth - v.clientWidth) * fx; };
 addEventListener('resize', () => { if (!$('detail').hidden) layoutDetail(); });
-const rotate = async d => { const p = pages.get(cur); p.rot = (p.rot + d + 360) % 360; layoutDetail(); await savePage(p); };
+const rotate = async d => { const p = pages.get(cur); p.rot = (p.rot + d + 360) % 360; layoutDetail(); await savePage(p); ocrPump(); };
 const step = d => { const i = ses.order.indexOf(cur) + d; if (ses.order[i]) openDetail(ses.order[i]); };
 const moveTo = async j => { const o = ses.order, i = o.indexOf(cur); o.splice(i, 1); o.splice(j, 0, cur); await saveOrder(); drawDetail(); toast(`${j + 1}枚目に移動しました`); };
 $('dBack').onclick = openReview; $('dPrev').onclick = () => step(-1); $('dNext').onclick = () => step(1); $('dL').onclick = () => rotate(-90); $('dR').onclick = () => rotate(90);
 $('dUp').onclick = () => moveTo(ses.order.indexOf(cur) - 1); $('dDn').onclick = () => moveTo(ses.order.indexOf(cur) + 1);
 $('dMv').onclick = async () => { const n = await ask('何枚目に移動しますか', `1〜${ses.order.length}`, '移動する', { value: ses.order.indexOf(cur) + 1, max: ses.order.length }); if (n) moveTo(n - 1); };
-$('dUse').onclick = async () => { const p = pages.get(cur); p.use = p.use === 'proc' ? 'raw' : 'proc'; await savePage(p); drawDetail(); };
+$('dUse').onclick = async () => { const p = pages.get(cur); p.use = p.use === 'proc' ? 'raw' : 'proc'; await savePage(p); drawDetail(); ocrPump(); };
+function drawText() { const p = pages.get(cur), ok = ocrDone(p), t = ok ? p.ocr.text : ''; $('tT').textContent = `${ses.order.indexOf(cur) + 1}枚目の文字`; $('tI').textContent = !CFG.ocr ? '設定で「文字を認識する」がオフです' : OCR.err || (!ok ? '認識しています。しばらくお待ちください' : t ? `読み取りの確かさ ${Math.round(p.ocr.conf)}%（誤りが残ることがあります）` : '文字を読み取れませんでした。ページの向きを確認してください'); $('tB').value = t; $('tC').disabled = !t; }
+$('dTxt').onclick = () => { $('shTxt').hidden = false; drawText(); ocrPump(); };
+$('tC').onclick = async () => { try { await navigator.clipboard.writeText($('tB').value); toast('コピーしました'); } catch (e) { $('tB').focus(); $('tB').select(); toast('文字を選択しました。長押しでコピーしてください'); } };
 $('dRe').onclick = () => { initSound(); retake = cur; enterCamera(); };
 $('dDel').onclick = async () => {
   const id = cur, i = ses.order.indexOf(id), p = pages.get(id); ses.order.splice(i, 1); pages.delete(id); await saveOrder(); const nx = ses.order[Math.min(i, ses.order.length - 1)]; nx ? openDetail(nx) : openReview();
@@ -820,25 +922,29 @@ $('dDel').onclick = async () => {
 };
 
 /* ---------- PDF ---------- */
-let pdfParts = null, pdfJob = 0;
+let pdfParts = null, pdfText = '', pdfJob = 0, pdfSkip = false; $('pSkip').onclick = () => pdfSkip = true;
 const pad = n => String(n).padStart(2, '0'), stamp = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
 const cleanName = s => (s.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'scan_' + stamp(new Date())) + '.pdf';
 $('bPdf').onclick = async () => {
-  const job = ++pdfJob; pdfParts = null; $('shPdf').hidden = false; $('pBody').hidden = true; $('pTitle').textContent = 'PDFを作成しています'; $('pInfo').textContent = working || queue.length ? '残りの補正を待っています' : ''; await settled();
+  const job = ++pdfJob; pdfParts = null; pdfSkip = false; $('pSkip').hidden = true; $('shPdf').hidden = false; $('pBody').hidden = true; $('pTitle').textContent = 'PDFを作成しています'; $('pInfo').textContent = working || queue.length ? '残りの補正を待っています' : ''; await settled();
+  ocrPump(); while (ocrOn() && ocrLeft() && !pdfSkip) { if (job !== pdfJob || $('shPdf').hidden || !ses) return; $('pTitle').textContent = '文字を認識しています'; $('pInfo').textContent = `${ses.order.length - ocrLeft()} / ${ses.order.length}枚`; $('pSkip').hidden = false; await sleep(200); }
+  $('pSkip').hidden = true; $('pTitle').textContent = 'PDFを作成しています';
   try {
-    const list = []; for (const [i, id] of ses.order.entries()) { if (job !== pdfJob || $('shPdf').hidden) return; const p = pages.get(id), jpeg = await DB.get('blobs', id + ':' + p.use); let w = p.use === 'proc' ? p.pw : p.rw, h = p.use === 'proc' ? p.ph : p.rh; if (!w) { const im = await decode(new Blob([jpeg], { type: 'image/jpeg' })); w = im.naturalWidth; h = im.naturalHeight; } list.push({ jpeg, w, h, rot: p.rot }); $('pInfo').textContent = `${i + 1} / ${ses.order.length}枚`; }
-    pdfParts = new Blob(C.buildPDF(list), { type: 'application/pdf' }); $('pTitle').textContent = 'PDFができました'; $('pInfo').textContent = `${list.length}ページ・${(pdfParts.size / 1048576).toFixed(1)}MB`; $('pName').value = 'scan_' + stamp(new Date()) + '.pdf'; $('pBody').hidden = false;
+    let read = 0; pdfText = '';
+    const list = []; for (const [i, id] of ses.order.entries()) { if (job !== pdfJob || $('shPdf').hidden) return; const p = pages.get(id), jpeg = await DB.get('blobs', id + ':' + p.use); let w = p.use === 'proc' ? p.pw : p.rw, h = p.use === 'proc' ? p.ph : p.rh; if (!w) { const im = await decode(new Blob([jpeg], { type: 'image/jpeg' })); w = im.naturalWidth; h = im.naturalHeight; } const o = CFG.ocr && ocrDone(p) ? p.ocr : null; if (o && o.lines.length) read++; pdfText += `【${i + 1}ページ】\n${o ? o.text : ''}\n\n`; list.push({ jpeg, w, h, rot: p.rot, lines: o ? o.lines : null }); $('pInfo').textContent = `${i + 1} / ${ses.order.length}枚`; }
+    pdfParts = new Blob(C.buildPDF(list), { type: 'application/pdf' }); $('pTitle').textContent = 'PDFができました'; $('pInfo').textContent = `${list.length}ページ・${(pdfParts.size / 1048576).toFixed(1)}MB` + (read ? `・${read}ページは文字を検索できます` : ''); $('pText').hidden = !read; $('pName').value = 'scan_' + stamp(new Date()) + '.pdf'; $('pBody').hidden = false;
   } catch (e) { $('pTitle').textContent = 'PDFを作成できませんでした'; $('pInfo').textContent = '撮影した画像は残っています。Safariのほかのタブを閉じて、もう一度お試しください。'; }
 };
-$('pShare').onclick = async () => {
-  if (!pdfParts) return; const f = new File([pdfParts], cleanName($('pName').value), { type: 'application/pdf' });
-  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); $('shPdf').hidden = true; toast('保存を確認したら、ホームからこのスキャンを削除できます'); } catch (e) { if (e.name !== 'AbortError') { toast('共有シートを開けないため、ダウンロードに切り替えます'); download(f); } } } else download(f);
-};
+async function shareFile(f, done) {
+  if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); done(); } catch (e) { if (e.name !== 'AbortError') { toast('共有シートを開けないため、ダウンロードに切り替えます'); download(f); } } } else download(f);
+}
+$('pShare').onclick = () => pdfParts && shareFile(new File([pdfParts], cleanName($('pName').value), { type: 'application/pdf' }), () => toast('保存を確認したら、ホームからこのスキャンを削除できます'));
+$('pText').onclick = () => shareFile(new File(['\ufeff' + pdfText], cleanName($('pName').value).replace(/\.pdf$/, '.txt'), { type: 'text/plain' }), () => toast('文字を保存しました'));
 function download(f) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 
 /* ---------- ホーム ---------- */
 async function goHome() {
-  show('home'); ses = null; pages = new Map(); queue.length = 0; for (const o of urls.values()) URL.revokeObjectURL(o.u); urls.clear();
+  show('home'); ses = null; if (!OCR.busy) ocrStop(); pages = new Map(); queue.length = 0; for (const o of urls.values()) URL.revokeObjectURL(o.u); urls.clear();
   try {
     const d = await DB.tx('readwrite', (S, ret) => { const o = {}; ret(o); S('sessions').getAll().onsuccess = e => { o.s = e.target.result; }; S('pages').index('sid').getAllKeys('trash').onsuccess = e => e.target.result.forEach(k => { S('pages').delete(k); S('blobs').delete(k + ':raw'); S('blobs').delete(k + ':proc'); }); });
     const list = d.s.sort((a, b) => b.at - a.at), els = [];
@@ -858,13 +964,13 @@ $('bDone').onclick = async () => { setRun('idle'); await waitShot(); const r = r
 $('bExit').onclick = async () => { setRun('idle'); await waitShot(); retake = null; leaveCamera(); goHome(); };
 $('bHome').onclick = goHome; $('bMore').onclick = () => { initSound(); retake = null; enterCamera(); };
 $('bRot').onclick = () => { CFG.rot = (CFG.rot + 90) % 360; saveCfg(); $('bRot').textContent = `向き ${CFG.rot}°`; toast(CFG.rot ? `これから撮るページを右に${CFG.rot}°回転します` : 'これから撮るページは回転しません'); };
-$('bRotAll').onclick = async () => { for (const id of ses.order) { const p = pages.get(id); p.rot = (p.rot + 90) % 360; } drawGrid(); await DB.tx('readwrite', S => ses.order.forEach(id => S('pages').put(pages.get(id)))); };
+$('bRotAll').onclick = async () => { setTimeout(ocrPump, 1500); for (const id of ses.order) { const p = pages.get(id); p.rot = (p.rot + 90) % 360; } drawGrid(); await DB.tx('readwrite', S => ses.order.forEach(id => S('pages').put(pages.get(id)))); };
 /* 設定 */
 const bind = (id, k, f) => { const e = $(id); e[e.type === 'checkbox' ? 'checked' : 'value'] = CFG[k]; e.addEventListener(e.type === 'range' ? 'input' : 'change', () => { CFG[k] = e.type === 'checkbox' ? e.checked : e.type === 'range' || k === 'maxLong' ? +e.value : e.value; saveCfg(); det.configure(CFG); f && f(); }); };
 const msv = () => $('msv').textContent = (CFG.stillMs / 1000).toFixed(1) + '秒'; msv();
 const reopen = async () => { if ($('cam').hidden) return; setRun('idle'); await waitShot(); status('off', 'カメラ準備中'); try { await openCamera(); setRun('idle'); } catch (e) { camError(e); } };
-bind('sDiff', 'diffLevel'); bind('sStill', 'stillLevel'); bind('sMs', 'stillMs', msv); bind('sHand', 'hand'); bind('sMode', 'mode'); bind('sLong', 'maxLong'); bind('sCap', 'cap', reopen); bind('sDev', 'dev', reopen);
-$('bSet').onclick = () => { $('live').textContent = '自動撮影中に、動きとページの差を表示します'; $('shSet').hidden = false; };
+bind('sDiff', 'diffLevel'); bind('sStill', 'stillLevel'); bind('sMs', 'stillMs', msv); bind('sHand', 'hand'); bind('sMode', 'mode'); bind('sOcr', 'ocr', () => ocrPump()); bind('sDir', 'ocrDir', () => ocrPump()); bind('sLong', 'maxLong'); bind('sCap', 'cap', reopen); bind('sDev', 'dev', reopen);
+$('bSet').onclick = $('bSet2').onclick = () => { $('live').textContent = '自動撮影中に、動きとページの差を表示します'; $('shSet').hidden = false; };
 /* 画面ロックやアプリ切り替えから戻ったら、カメラを開き直す */
 let wasRun = false;
 document.addEventListener('visibilitychange', async () => {
